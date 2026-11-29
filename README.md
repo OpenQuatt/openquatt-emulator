@@ -53,10 +53,10 @@ De workflow [Virtual HIL](.github/workflows/virtual-hil.yml) draait standaard é
 
 Op een emulator-PR draait `basis` bij openen en na nieuwe commits. Voeg bijvoorbeeld
 `hil:https` of `hil:regeling` toe om gericht te testen. Voor een OpenQuatt-firmware-PR
-start je [Virtual HIL in Actions](https://github.com/jeroen85/openquatt-emulator/actions/workflows/virtual-hil.yml)
+start je [Virtual HIL in Actions](https://github.com/OpenQuatt/openquatt-emulator/actions/workflows/virtual-hil.yml)
 met `openquatt_ref=refs/pull/<nummer>/merge`. De uitslag van die handmatige run staat in Actions.
 
-De basis- en regelproeven delen één gewone Q Duo-bin. Alleen HTTPS vraagt een extra testbuild met een lokale CA. Een andere geheugenbaseline vraagt pas een extra build als hij naar een andere OpenQuatt-commit verwijst. De uitslag verschijnt automatisch als PR-reactie, inclusief de firmwarehashes. De skill blijft lokaal. [Profielen, buildkeuze en rapportage](docs/scenarios.md#firmwareproeven-op-github)
+De basis- en regelproeven delen één gewone Q Duo-bin. Alleen HTTPS vraagt een extra testbuild met een lokale CA. Een andere geheugenbaseline vraagt pas een extra build als hij naar een andere OpenQuatt-commit verwijst. Op een emulator-PR verschijnt de uitslag automatisch als reactie, inclusief de firmwarehashes. [Profielen, buildkeuze en rapportage](docs/scenarios.md#firmwareproeven-op-github)
 
 ## Gevalideerd met een ongewijzigde Q Duo-bin
 

@@ -21,10 +21,10 @@ pkg-config --modversion slirp
 
 De oorspronkelijke netwerkproeven zijn uitgevoerd met libslirp 4.9.5. Noteer de uitkomst van `pkg-config` als je resultaten tussen machines vergelijkt.
 
-Clone de emulatorrepo met een GitHub-account dat toegang heeft. Als je de broncode al lokaal hebt, open dan de bestaande map. Voer de volgende opdrachten uit vanuit de hoofdmap van die checkout, waar `README.md` en `scripts/native_spi/` staan.
+Clone de openbare emulatorrepo van OpenQuatt. Als je de broncode al lokaal hebt, open dan de bestaande map. Voer de volgende opdrachten uit vanuit de hoofdmap van die checkout, waar `README.md` en `scripts/native_spi/` staan.
 
 ```sh
-git clone https://github.com/jeroen85/openquatt-emulator.git
+git clone https://github.com/OpenQuatt/openquatt-emulator.git
 cd openquatt-emulator
 ```
 
@@ -61,7 +61,7 @@ Gebruik op Ubuntu 24.04:
 ```sh
 sudo apt-get update
 sudo apt-get install -y g++ lsof python3 git ca-certificates pkg-config libslirp-dev libglib2.0-dev
-git clone https://github.com/jeroen85/openquatt-emulator.git
+git clone https://github.com/OpenQuatt/openquatt-emulator.git
 cd openquatt-emulator
 python3 -m scripts.native_spi.cosim_build
 python3 -m scripts.native_spi.run --backend cosim --firmware /pad/naar/firmware.factory.bin \
