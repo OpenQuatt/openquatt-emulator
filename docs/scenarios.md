@@ -258,7 +258,7 @@ Gebruik een gewone Q Duo-bin met defrostketelhulp. De proef kiest lokaal 34 °C 
 
 | `--assist-case` | Wat de proef controleert |
 | --- | --- |
-| `r1` | Opt-in, afwijzing van een korte melding, 10 s bevestiging, 60 s minimumduur, 120 s herinschakelwachttijd, begrenzing van het keteldoel en aanvoersensoruitval. |
+| `r1` | Opt-in, afwijzing van een korte melding, 10 s bevestiging, 60 s minimumduur, 120 s herinschakelwachttijd, begrenzing van het keteldoel en aanvoersensoruitval. Na ketelbedrijf wacht de proef ook de 300 s voor een geldige aanvoerreferentie af. |
 | `ot` | Warmstartblokkade bij 42,5 °C, afkoeling naar 30 °C, CH en `TSet` op de bus, geen R1-activiteit en vrijgave naar CM2. |
 | `curve` | Stooklijnbedrijf. Flowverlies laat R1 afvallen en herstel start dezelfde defrosthulp niet opnieuw. |
 | `expire` | R1 valt na 900 gastseconden af bij een hangende defrostmelding en blijft daarna uit. |

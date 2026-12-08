@@ -287,7 +287,9 @@ class DefrostAssist(Dynamics):
         elif stage == "rearm_wait":
             if clear and idle:
                 p.setdefault("rearm_clear", sample)
-            if self.hold(clear and idle, ms, 125000):
+            cleared = self.hold(clear and idle, ms, 125000)
+            supply_settled = ms - p["minimum_released"]["sample_end_ms"] >= REFERENCE_SETTLE_MS + 8000
+            if cleared and supply_settled:
                 p["rearm_completed"] = sample
                 self.inject(True, sample, "rearm_positive")
                 self.step("rearmed")
