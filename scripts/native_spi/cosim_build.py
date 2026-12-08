@@ -34,7 +34,7 @@ ASSETS = {
     ),
 }
 MODEL_SOURCES = (
-    "native/odu_bridge.cpp", "native/odu_bridge.h",
+    "native/odu_bridge.cpp", "native/odu_bridge.h", "native/quatt_hydraulic_model.h",
     "vendor/odu/quatt_odu_simulator_model.h", "vendor/odu/quatt_odu_communication_watchdog.h",
     "vendor/odu/quatt_odu_heating_limits.h", "vendor/odu/quatt_odu_performance.generated.h",
     "vendor/odu/quatt_odu_profiles.generated.h", "vendor/odu/quatt_odu_registers.generated.h",

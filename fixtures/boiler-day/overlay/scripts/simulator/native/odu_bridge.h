@@ -30,6 +30,10 @@ void oq_odu_request(void* handle, uint8_t unit, uint8_t requested, uint8_t funct
 // received pump commands by OduFleet. This is no calibrated pump/PWM curve.
 int oq_odu_set_environment(void* handle, double outdoor, double inlet, double target_flow, int no_flow, int defrost,
                            uint16_t fault) OQ_ODU_NOEXCEPT;
+// Opt-in calibrated series circuit, stepped in <=100 ms of guest time.
+float oq_odu_hydraulic_target(void* first, void* second, float factor, int blocked) OQ_ODU_NOEXCEPT;
+int oq_odu_advance_hydraulics(void* first, void* second, uint32_t now_ms, float factor,
+                              int blocked) OQ_ODU_NOEXCEPT;
 // Couple HP1 outlet to HP2 inlet and synchronize series hydraulic state. Both
 // models must already have the same firmware clock; relay commands stay separate.
 int oq_odu_link_series(void* upstream, void* downstream) OQ_ODU_NOEXCEPT;

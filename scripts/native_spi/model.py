@@ -14,7 +14,7 @@ def checked_environment(values, base):
     if not isinstance(values, dict):
         raise ValueError("Environment must be a JSON object")
     limits = {"outdoor_c": (-25, 40), "return_c": (0, 60), "room_c": (0, 40),
-              "setpoint_c": (5, 35), "flow_lph": (0, 1500)}
+              "setpoint_c": (5, 35), "flow_lph": (0, 1500), "hydraulic_factor": (0, 1.5)}
     if set(values) - set(base):
         raise ValueError("Unknown environment fields")
     updated = dict(base)
@@ -22,6 +22,9 @@ def checked_environment(values, base):
         if key == "heating_enable":
             if type(value) is not bool:
                 raise ValueError("heating_enable must be a boolean")
+        elif key == "hydraulic_profile":
+            if value not in ("fixed", "duo-v1.5-reference"):
+                raise ValueError("Invalid hydraulic profile")
         elif type(value) not in (int, float) or not math.isfinite(value) or not limits[key][0] <= value <= limits[key][1]:
             raise ValueError(f"Invalid environment value: {key}")
         updated[key] = value
@@ -66,6 +69,10 @@ class OduFleet:
             function = getattr(self.lib, "oq_odu_" + name)
             function.argtypes = types
             function.restype = ctypes.c_int
+        self.lib.oq_odu_hydraulic_target.argtypes = [pointer, pointer, ctypes.c_float, ctypes.c_int]
+        self.lib.oq_odu_hydraulic_target.restype = ctypes.c_float
+        self.lib.oq_odu_advance_hydraulics.argtypes = [pointer, pointer, ctypes.c_uint32, ctypes.c_float, ctypes.c_int]
+        self.lib.oq_odu_advance_hydraulics.restype = ctypes.c_int
         self.lib.oq_odu_request.argtypes = [pointer, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8,
                                            ctypes.c_uint16, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int]
         self.lib.oq_odu_request.restype = None
@@ -76,7 +83,8 @@ class OduFleet:
         self.faults = [0, 0]
         self.now_ms = 0
         self.environment = {"outdoor_c": 8.0, "return_c": 28.0, "room_c": 19.0,
-                            "setpoint_c": 21.0, "flow_lph": 800.0, "heating_enable": False}
+                            "setpoint_c": 21.0, "flow_lph": 800.0, "heating_enable": False,
+                            "hydraulic_profile": "fixed", "hydraulic_factor": 1.0}
         self.handles = [self.lib.oq_odu_create(PROFILES[p], 0) for p in self.profiles]
         if not all(self.handles):
             self.close()
@@ -94,8 +102,8 @@ class OduFleet:
         requested = [self.read(index, 2010) == 4096 for index in (0, 1)]
         ipwm = [self.read(index, 2015) for index in (0, 1)]
         # R2010 enables the relay; the production CM0 stop command R2015=1000
-        # stops rotation even with an energized relay. Other PWM values retain
-        # the explicitly nominal pump-on fixture; no calibrated pump curve.
+        # stops rotation even with an energized relay. The selected hydraulic
+        # fixture determines the flow when the pumps are commanded to run.
         running = [relay and value is not None and value < 1000
                    for relay, value in zip(requested, ipwm)]
         return requested, ipwm, running
@@ -104,9 +112,17 @@ class OduFleet:
         if self.lib.oq_odu_link_series(*self.handles) != 1:
             raise RuntimeError("Unable to synchronize the Duo series circuit")
 
+    def _target_flow(self, running):
+        if self.environment["hydraulic_profile"] == "duo-v1.5-reference":
+            target = self.lib.oq_odu_hydraulic_target(*self.handles, self.environment["hydraulic_factor"], any(self.no_flow))
+            if target < 0:
+                raise RuntimeError("Calibrated hydraulic target rejected")
+            return target
+        return self.environment["flow_lph"] if any(running) else 0.0
+
     def _apply_environment(self):
         _, _, running = self._pump_commands()
-        target_flow = self.environment["flow_lph"] if any(running) else 0.0
+        target_flow = self._target_flow(running)
         # no_flow represents a physical obstruction in this one series circuit.
         # Independent local sensor failure only disables the GPIO source.
         blocked = any(self.no_flow)
@@ -162,12 +178,17 @@ class OduFleet:
             while remaining:
                 step = min(remaining, 100)
                 now = (self.now_ms + step) & 0xFFFFFFFF
-                self._link_series()
-                for handle in self.handles:
-                    if self.lib.oq_odu_advance(handle, now) != 1:
-                        raise RuntimeError("ODU firmware clock regressed")
-                self.now_ms = now
-                self._link_series()
+                if self.environment["hydraulic_profile"] == "duo-v1.5-reference":
+                    if self.lib.oq_odu_advance_hydraulics(*self.handles, now, self.environment["hydraulic_factor"], any(self.no_flow)) != 1:
+                        raise RuntimeError("Calibrated hydraulic clock or state rejected")
+                    self.now_ms = now
+                else:
+                    self._link_series()
+                    for handle in self.handles:
+                        if self.lib.oq_odu_advance(handle, now) != 1:
+                            raise RuntimeError("ODU firmware clock regressed")
+                    self.now_ms = now
+                    self._link_series()
                 remaining -= step
 
     def read(self, index: int, address: int) -> int | None:
@@ -201,7 +222,9 @@ class OduFleet:
             units = self.snapshot()
             requested, ipwm, running = self._pump_commands()
             return {"flow_lph": units[0]["flow_lph"],
-                    "target_flow_lph": self.environment["flow_lph"] if any(running) and not any(self.no_flow) else 0.0,
+                    "target_flow_lph": self._target_flow(running) if not any(self.no_flow) else 0.0,
+                    "hydraulic_profile": self.environment["hydraulic_profile"],
+                    "hydraulic_factor": self.environment["hydraulic_factor"],
                     "nominal_flow_lph": self.environment["flow_lph"],
                     "pump_requested": requested, "pump_ipwm": ipwm, "pump_running": running,
                     "blocked": any(self.no_flow), "return_c": self.environment["return_c"],

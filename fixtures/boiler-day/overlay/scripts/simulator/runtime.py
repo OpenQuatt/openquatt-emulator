@@ -201,7 +201,8 @@ class Session:
         self.logs = collections.deque(maxlen=180)
         self.runs = collections.deque(maxlen=100)
         self.environment = {"outdoor_c": 8.0, "return_c": 28.0, "room_c": 19.0,
-                            "setpoint_c": 21.0, "flow_lph": 800.0, "heating_enable": False}
+                            "setpoint_c": 21.0, "flow_lph": 800.0, "heating_enable": False,
+                            "hydraulic_profile": "fixed", "hydraulic_factor": 1.0}
         self.profiles = ["V2 old", "V2 new"]
         self.pending_odu = [{"index": 0}, {"index": 1}]
         self.heartbeat_paused = False

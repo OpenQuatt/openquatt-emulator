@@ -169,8 +169,15 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         assist_case=None, handover_variant=None, restart_case=None, ota_image=None, ota_python=None,
         memory_export=None, export_min_rows=None, export_probe=False, export_seed=False, dew_case=None,
         energy_case=None, backend="cosim", ntp_epoch=None,
-        firmware_revision=None, firmware_config=None, ha_api=False):
+        firmware_revision=None, firmware_config=None, ha_api=False,
+        hydraulic_profile="fixed", hydraulic_factor=1.0):
     source = firmware_source(firmware_revision, firmware_config)
+    if hydraulic_profile not in ("fixed", "duo-v1.5-reference") or not 0 <= hydraulic_factor <= 1.5:
+        raise ValueError("Invalid hydraulic profile or factor")
+    if hydraulic_profile == "duo-v1.5-reference" and (scenario not in ("dynamics", "lowflow") or memory_reference is not None):
+        raise ValueError("Calibrated hydraulics requires dynamics or lowflow without a memory reference")
+    if hydraulic_profile == "fixed" and hydraulic_factor != 1.0:
+        raise ValueError("Hydraulic factor requires the calibrated profile")
     if ha_api and scenario != "mqtt-reconnect":
         raise ValueError("--ha-api hoort bij mqtt-reconnect")
     if ha_api:
@@ -301,7 +308,8 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
                          ota_image=ota_image, ota_identity=ota_identity, ota_python=ota_python,
                          memory_export=memory_export, export_min_rows=export_min_rows, export_probe=export_probe,
                          export_seed=export_seed, dew_case=dew_case, energy_case=energy_case, ntp_epoch=ntp_epoch,
-                         mqtt_type=HaMqttReconnect if ha_api else MqttReconnect)
+                         mqtt_type=HaMqttReconnect if ha_api else MqttReconnect,
+                         hydraulic_profile=hydraulic_profile, hydraulic_factor=hydraulic_factor)
 
 
 def uses_cosim_modbus(scenario):
@@ -313,7 +321,7 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
               assist_case=None, handover_variant=None, restart_case=None, ota_image=None,
               ota_identity=None, ota_python=None, memory_export=None, export_min_rows=None,
               export_probe=False, export_seed=False, dew_case=None, energy_case=None, ntp_epoch=None,
-              mqtt_type=MqttReconnect):
+              mqtt_type=MqttReconnect, hydraulic_profile="fixed", hydraulic_factor=1.0):
     checkout = emulator_checkout(ROOT)
     out = LAB / "runs" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
     out.mkdir(parents=True)
@@ -396,6 +404,12 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
     fleet_type = {"odu-response": ResponseFleet, "odu-transients": ResponseFleet,
                   "odu-link-loss": ResponseFleet, "pump-postflow": PostflowFleet}.get(scenario, model.OduFleet)
     fleet = fleet_type(odu_library)
+    if hydraulic_profile == "duo-v1.5-reference":
+        for index in (0, 1):
+            fleet.set_odu({"index": index, "profile": "V1.5"})
+        fleet.set_environment({"hydraulic_profile": hydraulic_profile, "hydraulic_factor": hydraulic_factor})
+        report["hydraulic_fixture"] = {"profile": hydraulic_profile, "factor": hydraulic_factor,
+                                       "odu_profiles": list(fleet.profiles)}
     model_epoch = time.monotonic()
 
     def odu_clock():
@@ -985,6 +999,8 @@ if __name__ == "__main__":
     parser.add_argument("--temperature", type=float)
     parser.add_argument("--network", choices=MODES)
     parser.add_argument("--scenario", choices=SCENARIOS)
+    parser.add_argument("--hydraulic-profile", choices=("fixed", "duo-v1.5-reference"), default="fixed")
+    parser.add_argument("--hydraulic-factor", type=float, default=1.0)
     parser.add_argument("--memory", action="store_true", help="Meet interne heap via de systeemrecorder in ondersteunde scenario's")
     parser.add_argument("--memory-baseline", type=Path, help="Compare the heap run with a qualified report.json")
     parser.add_argument("--memory-max-drop-bytes", type=int, help="Maximum heap drop in bytes. A PR-memory excess requests a repeat run.")
@@ -1029,7 +1045,7 @@ if __name__ == "__main__":
             memory_export=args.memory_export, export_min_rows=args.export_min_rows, export_probe=args.export_probe,
             export_seed=args.seed_forecast_export, dew_case=args.dew_case, energy_case=args.energy_case, backend=args.backend,
             ntp_epoch=args.ntp_epoch, firmware_revision=args.firmware_revision, firmware_config=args.firmware_config,
-            ha_api=args.ha_api,
+            ha_api=args.ha_api, hydraulic_profile=args.hydraulic_profile, hydraulic_factor=args.hydraulic_factor,
         ))
     except ValueError as exc:
         parser.error(str(exc))

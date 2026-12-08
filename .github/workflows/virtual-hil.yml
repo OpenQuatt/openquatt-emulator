@@ -130,6 +130,9 @@ jobs:
           c++ "${flags[@]}" scripts/native_spi/test_scenarios.cpp \
             scripts/native_spi/native/odu_bridge.cpp -o "$RUNNER_TEMP/test_scenarios"
           "$RUNNER_TEMP/test_scenarios"
+          c++ "${flags[@]}" scripts/native_spi/test_hydraulics.cpp \
+            scripts/native_spi/native/odu_bridge.cpp -o "$RUNNER_TEMP/test_hydraulics"
+          "$RUNNER_TEMP/test_hydraulics"
 
   q-duo-hil:
     name: Q Duo · ${{ needs.plan.outputs.label }}
