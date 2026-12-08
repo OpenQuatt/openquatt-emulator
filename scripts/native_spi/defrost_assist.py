@@ -9,6 +9,19 @@ OPT = "Boiler assist during defrost"
 NORMAL = "Boiler assist enabled"
 PRESENT = "Auxiliary heat source connected"
 REFERENCE_SETTLE_MS = 300_000
+MINIMUM_ASSIST_MS = 60_000
+REPORT_RELEASE_MS = 60_000
+
+
+def holds_minimum_assist(on_window, clear_ms, last_active_ms, released_ms):
+    earliest_on, latest_on = on_window
+    # CM3 stays active until both timers have elapsed. Polling bounds the transition.
+    latest_release = max(latest_on + MINIMUM_ASSIST_MS, clear_ms + REPORT_RELEASE_MS)
+    return (0 <= clear_ms - earliest_on < MINIMUM_ASSIST_MS
+            and clear_ms <= last_active_ms < released_ms
+            and released_ms - earliest_on >= MINIMUM_ASSIST_MS
+            and last_active_ms <= latest_release + 6000
+            and 0 <= (released_ms - earliest_on) - (last_active_ms - latest_on) <= 12000)
 
 
 def write_setting(get, domain, name, target):
@@ -481,8 +494,8 @@ class DefrostAssist(Dynamics):
                 and confirm_window[1] >= 10000 and confirm_window[1] - confirm_window[0] <= 12000)
             checks["active_for_minimum_after_early_report_clear"] = (
                 "clear_during_minimum" in p and minimum_window is not None
-                and minimum_window[0] <= 60000 <= minimum_window[1]
-                and minimum_window[1] - minimum_window[0] <= 12000
+                and holds_minimum_assist(on_window, stamp("clear_during_minimum"),
+                                         stamp("last_minimum_hold"), stamp("minimum_released"))
                 and all(row[4] == "CM3" and row[5] == "Defrost assist" and row[6] is True
                         for row in minimum_rows if row[0] <= stamp("last_minimum_hold")
                         and row[2] is False and row[3] is False))

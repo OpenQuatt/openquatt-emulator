@@ -266,6 +266,8 @@ Gebruik een gewone Q Duo-bin met defrostketelhulp. De proef kiest lokaal 34 °C 
 
 Voor R1 en de R1-varianten reageert de virtuele OpenTherm-ketel niet. De runner meet GPIO16 rechtstreeks en gebruikt CM3-overgangen voor de timerintervallen. De gemeten R1-onderbrekingen tijdens `handover` staan apart in het rapport. Reserveer voor de volledige 900 s- en handoverproef ruim voldoende rekentijd. Controleer of de gastklok bij parallelle runs snel genoeg vordert.
 
+Bij de R1-proef kan CM3 langer actief blijven dan de minimumduur van 60 s. De firmware wacht ook tot de defrostmelding 60 s weg is. De runner controleert de minimumduur, de vrijgave en het relais afzonderlijk.
+
 ## OpenTherm-setpointgrenzen
 
 ```sh
