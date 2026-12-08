@@ -6,7 +6,7 @@ from .network_probe import ETHERNET_IP
 
 
 FUNCTIONAL_COMPLETION = {"restart", "defrost-assist", "ott-setpoint", "source-loss", "odu-link-loss", "dew-guard",
-                         "mqtt-reconnect", "energy-boundary", "cm98-fixed-pump", "odu-profile-recovery", "pump-postflow"}
+                         "mqtt-reconnect", "energy-boundary", "cm98-fixed-pump", "odu-profile-recovery", "pump-postflow", "flow-regulation"}
 
 
 def qualify(report):

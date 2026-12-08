@@ -8,6 +8,10 @@ CASES = {
     "energie-dag": ("Energiehistorie bij dagwisseling", "ethernet", "energy-boundary", "--energy-case", "day"),
     "power-house": ("Power House-vraag en Single/Duo", "wifi", "power-house", "--power-house-climate", "mild"),
     "lowflow": ("Flowverlies tijdens defrost en herstel", "wifi", "lowflow"),
+    "flow-regulation": ("Duo v1.5: PI-setpoints en PWM-overname", "wifi", "flow-regulation",
+                        "--hydraulic-profile", "duo-v1.5-reference"),
+    "calibrated-lowflow": ("Duo v1.5: flowverlies tijdens defrost en herstel", "wifi", "lowflow",
+                           "--hydraulic-profile", "duo-v1.5-reference"),
     "stooklijn": ("Stooklijn, defrostblokkade en Duo-afbouw", "wifi", "heating-curve"),
     "https": ("HTTPS, afgebroken verbinding en herstel onder webbelasting", "ethernet", "https"),
     "ethernet-ntp": ("W5500-Ethernet en lokale tijdsynchronisatie", "ethernet", "compatibility",
@@ -17,8 +21,9 @@ CASES = {
 }
 NETWORK_CASES = ("ethernet-ntp", "ethernet-failover")
 LAB_CASES = frozenset({"https"})
-COSIM_SECONDS = {"power-house": 3300, "lowflow": 1100, "stooklijn": 3000, "https": 420}
-COSIM_PROFILES = ("basis", "herstart", "netwerk", "https", "regeling", "stooklijn", "regeling-kern", "uitgebreid")
+COSIM_SECONDS = {"power-house": 3300, "lowflow": 1100, "stooklijn": 3000, "https": 420,
+                 "flow-regulation": 3000, "calibrated-lowflow": 1100}
+COSIM_PROFILES = ("basis", "herstart", "netwerk", "https", "regeling", "stooklijn", "regeling-kern", "flowregeling", "uitgebreid")
 HOSTED_CASES = (BASE, "herstart", *NETWORK_CASES, "https", "power-house", "lowflow", "stooklijn")
 PROFILES = {
     "basis": (BASE,),
@@ -29,6 +34,7 @@ PROFILES = {
     "https": (BASE, "https"),
     "stooklijn": (BASE, "stooklijn"),
     "regeling-kern": ("power-house", "stooklijn"),
+    "flowregeling": ("flow-regulation", "calibrated-lowflow"),
     "alles": (BASE, "herstart", "modbus", "energie-uur", "energie-dag", "power-house", "lowflow"),
     "netwerk": (BASE, *NETWORK_CASES),
     "uitgebreid": HOSTED_CASES,
@@ -37,7 +43,8 @@ PROFILE_LABELS = {"basis": "rooktest en geheugen", "herstart": "softwareherstart
                   "netwerk": "Ethernet en Wi-Fi-terugval", "https": "HTTPS en herstel",
                   "regeling": "Power House en lowflowherstel", "stooklijn": "stooklijn",
                   "regeling-kern": "Power House en stooklijn",
-                  "uitgebreid": "alle Ubuntu-proeven"}
+                  "flowregeling": "Duo v1.5 flowregeling en flowverlies",
+                  "uitgebreid": "alle reguliere Ubuntu-proeven"}
 HIL_LABELS = {"hil:" + name: name for name in COSIM_PROFILES}
 
 
@@ -56,5 +63,6 @@ def selected_profiles(selection, backend="cosim", *, hosted=True):
 def selected_cases(selection, backend, *, hosted=True):
     profiles = selected_profiles(selection, backend, hosted=hosted)
     wanted = {key for profile in profiles for key in PROFILES[profile]}
-    order = HOSTED_CASES if hosted else (*HOSTED_CASES, "modbus", "energie-uur", "energie-dag")
+    extra = ("flow-regulation", "calibrated-lowflow")
+    order = (*HOSTED_CASES, *extra) if hosted else (*HOSTED_CASES, *extra, "modbus", "energie-uur", "energie-dag")
     return tuple(key for key in order if key in wanted)

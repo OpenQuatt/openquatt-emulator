@@ -40,3 +40,17 @@ It is kept beside the emulator bridge until the simulator source change is
 merged; the pinned read-only ODU vendor tree and its provenance remain
 unchanged. The boiler-day overlay carries a byte-identical copy. After
 upstream acceptance, vendor the header from the upstream commit instead.
+
+## Dedicated closed-loop HIL
+
+Select the optional Ubuntu profile `flowregeling` (PR label
+`hil:flowregeling`), or run `--scenario flow-regulation --hydraulic-profile
+duo-v1.5-reference` with the production factory image. It measures the
+unmodified firmware at 600, 800 and 1000 L/h, checks manual iPWM 500 and
+AUTO takeover back to 800 L/h, and records the actual Modbus R2015
+commands, selected and ODU flow, fixture flow, and PI gains. Each phase
+requires an uninterrupted 60-second settled window (±25 L/h, spread ≤30
+L/h), with both pumps and inverse PWM response demonstrated. The same
+suite separately runs the existing lowflow/defrost/restart scenario on the
+calibrated profile. The ordinary basis and extended test selections are
+unchanged. These are synthetic closed-loop tests, not field validation.

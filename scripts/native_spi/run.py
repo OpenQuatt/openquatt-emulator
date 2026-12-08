@@ -56,6 +56,7 @@ from .safety_scenarios import DEW_CASES, DewGuard, OduLinkLoss, SourceLoss
 from .energy_boundary import CASES as ENERGY_CASES, EnergyBoundary, parse_history
 from .mqtt_reconnect import LocalBroker, MqttReconnect
 from .frost_pump import FixedFrostPump
+from .flow_regulation import FlowRegulation
 from .pump_postflow import PostflowFleet, PumpPostflow
 from .odu_profile_recovery import OduProfileRecovery, ProfilePeer
 from .provenance import emulator_checkout, firmware_source
@@ -66,14 +67,14 @@ SCENARIOS = {"compatibility": 90, "dynamics": 420, "lowflow": 1100, "pr-memory":
              "defrost-assist": 1800, "ott-setpoint": 210, "restart": 340,
              "source-loss": 950, "odu-link-loss": 820, "dew-guard": 1100,
              "mqtt-reconnect": 420, "energy-boundary": 900,
-             "cm98-fixed-pump": 300, "odu-profile-recovery": 1050, "pump-postflow": 900}
+             "cm98-fixed-pump": 300, "odu-profile-recovery": 1050, "pump-postflow": 900, "flow-regulation": 3000}
 DYNAMIC_SCENARIOS = {"dynamics": Dynamics, "lowflow": Lowflow, "heating-curve": HeatingCurve,
                      "odu-response": OduResponse, "odu-transients": OduTransients, "power-house": PowerHouse,
                      "defrost-assist": DefrostAssist, "ott-setpoint": ThermostatSetpoint, "restart": Restart,
                      "source-loss": SourceLoss, "odu-link-loss": OduLinkLoss, "dew-guard": DewGuard,
                      "mqtt-reconnect": MqttReconnect, "energy-boundary": EnergyBoundary,
                      "cm98-fixed-pump": FixedFrostPump, "odu-profile-recovery": OduProfileRecovery,
-                     "pump-postflow": PumpPostflow}
+                     "pump-postflow": PumpPostflow, "flow-regulation": FlowRegulation}
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / ".tmp/native-spi"
@@ -174,8 +175,10 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
     source = firmware_source(firmware_revision, firmware_config)
     if hydraulic_profile not in ("fixed", "duo-v1.5-reference") or not 0 <= hydraulic_factor <= 1.5:
         raise ValueError("Invalid hydraulic profile or factor")
-    if hydraulic_profile == "duo-v1.5-reference" and (scenario not in ("dynamics", "lowflow") or memory_reference is not None):
-        raise ValueError("Calibrated hydraulics requires dynamics or lowflow without a memory reference")
+    if hydraulic_profile == "duo-v1.5-reference" and (scenario not in ("dynamics", "lowflow", "flow-regulation") or memory_reference is not None):
+        raise ValueError("Calibrated hydraulics requires dynamics, lowflow or flow-regulation without a memory reference")
+    if scenario == "flow-regulation" and (hydraulic_profile != "duo-v1.5-reference" or hydraulic_factor != 1.0):
+        raise ValueError("flow-regulation requires the nominal calibrated hydraulic profile")
     if hydraulic_profile == "fixed" and hydraulic_factor != 1.0:
         raise ValueError("Hydraulic factor requires the calibrated profile")
     if ha_api and scenario != "mqtt-reconnect":
