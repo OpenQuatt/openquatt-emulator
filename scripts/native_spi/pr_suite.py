@@ -12,7 +12,7 @@ import subprocess
 import sys
 import uuid
 
-from .build import LAB
+from .cosim_build import LAB
 from .memory_comparison import METRICS
 
 stop_requested = False
@@ -21,7 +21,7 @@ from .pr_profiles import (BASE, CASES, COSIM_PROFILES, COSIM_SECONDS, LAB_CASES,
 
 
 def select_cases(profile, backend):
-    return selected_cases(profile, backend)
+    return selected_cases(profile, backend, hosted=False)
 
 
 def request_stop(_signum, _frame):
@@ -51,10 +51,10 @@ def run_case(key, firmware, backend, port_base, folder, extra=()):
     title, network, scenario, *options = CASES[BASE if key == "geheugen-baseline" else key]
     if key == "geheugen-baseline":
         title = "Referentiemeting voor webgeheugen"
-    if backend == "cosim" and key == "herstart":
+    if key == "herstart":
         network = "wifi"
 
-    if backend == "cosim" and key in COSIM_SECONDS:
+    if key in COSIM_SECONDS:
         options.extend(("--seconds", str(COSIM_SECONDS[key])))
 
     name = f"github-q-duo-{key}-{uuid.uuid4().hex[:10]}"
@@ -86,7 +86,7 @@ def run_case(key, firmware, backend, port_base, folder, extra=()):
             report = {}
             report_error = f"Onleesbaar eindrapport: {exc}"
 
-    passed = exit_code == 0 and report.get("status") in ("PASS_COSIM", "PASS_NATIVE_EXTENSION")
+    passed = exit_code == 0 and report.get("status") == "PASS_COSIM"
     print(f"{title} {'geslaagd' if passed else 'afgekeurd'}", flush=True)
     fallback = report_error or f"Geen geslaagd eindrapport. Zie runner.log (exitcode {exit_code})."
     return {"title": title, "passed": passed, "reasons": report.get("failure_reasons") or ([] if passed else [fallback]),
@@ -120,8 +120,8 @@ def memory_summary(results):
 
 def run_suite(profile, firmware, backend, port_base, output, baseline=None, *, lab_firmware=None, https_fixture=None):
     cases = select_cases(profile, backend)
-    profiles = selected_profiles(profile, backend)
-    if backend == "cosim" and set(cases) & LAB_CASES and lab_firmware is None:
+    profiles = selected_profiles(profile, backend, hosted=False)
+    if set(cases) & LAB_CASES and lab_firmware is None:
         raise ValueError("HTTPS vereist --lab-firmware met de lokale test-CA.")
     if "https" in cases and https_fixture is None:
         raise ValueError("HTTPS vereist --https-fixture met de bijbehorende lokale test-CA.")
@@ -142,7 +142,7 @@ def run_suite(profile, firmware, backend, port_base, output, baseline=None, *, l
         if stop_requested:
             break
         extra = comparison if key == BASE else ()
-        chosen = lab_firmware if backend == "cosim" and key in LAB_CASES else firmware
+        chosen = lab_firmware if key in LAB_CASES else firmware
         if key == "https":
             extra += ("--https-fixture", str(https_fixture))
         results[key] = run_case(key, chosen, backend, port_base, output / key, extra)
@@ -191,7 +191,7 @@ def run_suite(profile, firmware, backend, port_base, output, baseline=None, *, l
     for key, result in results.items():
         digest = result["report"].get("input", {}).get("sha256")
         if digest:
-            role = "lab" if backend == "cosim" and key in LAB_CASES else "candidate"
+            role = "lab" if key in LAB_CASES else "candidate"
             identities[key] = {"role": "baseline" if key == "geheugen-baseline" else role, "sha256": digest}
     payload = {"schema": 2, "profiles": profiles, "cases": case_status, "firmware": identities}
     if memory := memory_summary(results):
@@ -209,7 +209,7 @@ def main():
     parser.add_argument("--profile", default="basis", help="Een of meer kommagescheiden profielen")
     parser.add_argument("--lab-firmware", type=Path)
     parser.add_argument("--https-fixture", type=Path)
-    parser.add_argument("--backend", choices=("cosim", "native"), required=True)
+    parser.add_argument("--backend", choices=("cosim",), default="cosim")
     parser.add_argument("--port-base", type=int, default=19460)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

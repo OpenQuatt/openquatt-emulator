@@ -19,6 +19,8 @@ class ThermostatSetpoint(Dynamics):
         super().__init__(thermostat, fleet)
         self.setpoint = thermostat.parent / "ott-setpoint"
         self.room = thermostat.parent / "ott-room"
+        set_input(self.setpoint, 21)
+        set_input(self.room, 19)
         self.index = 0
         self.started = 0
         self.result.update(version=1, measurements=[])

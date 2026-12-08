@@ -41,25 +41,20 @@ PROFILE_LABELS = {"basis": "rooktest en geheugen", "herstart": "softwareherstart
 HIL_LABELS = {"hil:" + name: name for name in COSIM_PROFILES}
 
 
-def selected_profiles(selection, backend="cosim"):
-    if backend not in ("cosim", "native"):
+def selected_profiles(selection, backend="cosim", *, hosted=True):
+    if backend != "cosim":
         raise ValueError("Onbekende backend")
     selected = {part.strip() for part in selection.split(",")}
-    cosim_only = {"netwerk", "uitgebreid", "https", "stooklijn", "regeling-kern"}
-    allowed = set(COSIM_PROFILES) if backend == "cosim" else set(PROFILES) - cosim_only
-    if backend == "native" and selected & cosim_only:
-        raise ValueError("Kies --backend cosim voor dit profiel.")
-    if not selected or not selected <= allowed:
-        raise ValueError("Ongeldige profielen voor deze backend; overige lokale proeven vereisen macOS.")
+    order = COSIM_PROFILES if hosted else (*COSIM_PROFILES, "modbus", "energie", "alles")
+    if not selected or not selected <= set(order):
+        raise ValueError("Ongeldige HIL-profielen voor deze uitvoering.")
     if "uitgebreid" in selected and len(selected) > 1:
         raise ValueError("Kies uitgebreid afzonderlijk; dat profiel bevat alle Ubuntu-proeven.")
-    order = COSIM_PROFILES if backend == "cosim" else tuple(PROFILES)
     return tuple(name for name in order if name in selected)
 
 
-def selected_cases(selection, backend):
-    profiles = selected_profiles(selection, backend)
-    if backend == "cosim":
-        wanted = {key for profile in profiles for key in PROFILES[profile]}
-        return tuple(key for key in HOSTED_CASES if key in wanted)
-    return tuple(dict.fromkeys(key for profile in profiles for key in PROFILES[profile]))
+def selected_cases(selection, backend, *, hosted=True):
+    profiles = selected_profiles(selection, backend, hosted=hosted)
+    wanted = {key for profile in profiles for key in PROFILES[profile]}
+    order = HOSTED_CASES if hosted else (*HOSTED_CASES, "modbus", "energie-uur", "energie-dag")
+    return tuple(key for key in order if key in wanted)

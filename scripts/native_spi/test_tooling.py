@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 from http.server import ThreadingHTTPServer
-from . import factory, server, build
+from . import cosim_build, factory, server
 
 
 def image(payload, address=0x3c200020):
@@ -87,8 +87,8 @@ class Admission(unittest.TestCase):
 
     def test_unknown_emulator_rejected(self):
         self.path.write_bytes(b"different emulator")
-        with self.assertRaisesRegex(ValueError, "Unsupported emulator"):
-            build.verify_original(self.path)
+        with patch.object(cosim_build, "RUNTIME", self.path), self.assertRaisesRegex(ValueError, "Installeer esp-emu"):
+            cosim_build.ensure_cosim()
 
 
 class Loopback(unittest.TestCase):

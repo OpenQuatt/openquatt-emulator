@@ -35,7 +35,7 @@ npm ci
 python3 -B scripts/simulator/lab.py build --lab-profile ot-boiler --install
 ```
 
-De build maakt een factory-bin en een ELF-bestand. Bij het starten verifieert de runner de bestanden en de bijbehorende bronnen, waaronder de GPIO-flowfixture en de klokheader, met het bouwmanifest. `--install` haalt zo nodig esp-emu 0.51.0 op en controleert de checksum van het archief. De installatiestappen hebben internettoegang nodig. Tijdens de proef communiceren emulator en runner via lokale poorten.
+De build maakt een factory-bin en een ELF-bestand. Bij het starten verifieert de runner de bestanden en de bijbehorende bronnen, waaronder de GPIO-flowfixture en de klokheader, met het bouwmanifest. `--install` gebruikt dezelfde esp-emu 1.5.0-release als de werkbank en controleert de SHA-256 van het archief en het uitgepakte programma. De installatiestappen hebben internettoegang nodig. Tijdens de proef communiceren emulator en runner via lokale poorten.
 
 De labfirmware start met een vaste datum en levert GPIO-pulsen voor 800 L/h. De virtuele ketel meldt 32 °C ketelwater en 28 °C retour. Een gesimuleerde HA-bron levert de aanvoertemperatuur. Zodra keteltransport actief is, telt deze bron 6 °C bij de HP2-uitlaat op. De fixture verkort enkele warmtepomptimers. De warmstartbeveiliging en de minimale ketel-uit-tijd van 120 seconden blijven actief.
 
@@ -52,4 +52,4 @@ In CM3 controleert de runner of een compressor draait en de ketel via OpenTherm 
 
 Lees het oordeel in `dagmeting/report.json`. Bij `PASS` sluit de runner af met exitcode 0. Bij een afwijking geven `baseline.jsonl`, `cm3.jsonl` en `cm4.jsonl` de meetpunten. De runner stopt de emulator na afloop. Het algemene labrapport onder `dagmeting/emulator/` kan daardoor `CANCELLED` tonen.
 
-Bij de referentieproef draaide HP1 in CM3 op 55 Hz. In CM4 stonden beide compressoren stil. In beide fasen leverde de ketel circa 5,6 kW en bleef de gemeten flow circa 800 L/h. De dagteller ging per fase 20 seconden vooruit zonder wisseling van meetcontext. Dit waren virtuele metingen met ESPHome 2026.10.0, ESP-IDF 5.5.6 en esp-emu 0.51.0.
+Bij de referentieproef met esp-emu 1.5.0 draaide HP1 in CM3 op 55 Hz. In CM4 stonden beide compressoren stil. De flow bleef in beide fasen circa 800 L/h en de dagteller ging per fase 20 seconden vooruit zonder wisseling van meetcontext.

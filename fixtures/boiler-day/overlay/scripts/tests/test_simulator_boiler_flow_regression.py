@@ -46,7 +46,7 @@ class BoilerFlowRegression(unittest.TestCase):
             capture.set_phase("day-measurement")
             boiler = {
                 "schema": 1, "profile": "ot-boiler-duplex-v1", "tx_channel": 1, "rx_channel": 6,
-                "source_sha256": capture.ot_evidence.source_sha256, "self_test": True, "loopback": "0:4,1:2",
+                "source_sha256": capture.ot_evidence.source_sha256, "self_test": True, "loopback": "0:6,1:4",
             }
             records = [
                 ("OQ_LAB_FLOW", flow_marker(1000, 100)),

@@ -91,12 +91,25 @@ class PortableOpenThermTests(unittest.TestCase):
             fixture.tick(peer, 6 * SECOND)
             self.assertEqual(fields(fixture.events[-1]["word"]), (0, 0, 0))
             control.write_text("1\n")
-            for index in (7, 8, 9):
+            for index in (7, 8, 9, 10):
                 fixture.tick(peer, index * SECOND)
+            self.assertEqual(fields(fixture.events[1]["word"]), (1, 1, 40 * 256))
             self.assertEqual(fields(fixture.events[-1]["word"]), (0, 0, 256))
+            count = len(fixture.events)
+            control.write_text("x\n")
+            fixture.tick(peer, 11 * SECOND)
+            self.assertEqual(len(fixture.events), count)
             control.write_text("invalid")
             with self.assertRaises(ValueError):
-                fixture.tick(peer, 10 * SECOND)
+                fixture.tick(peer, 12 * SECOND)
+
+    def test_boiler_status_requires_heat_enable_and_valid_target(self):
+        fixture = OpenTherm(Path("unused"))
+        self.assertEqual(fields(fixture.boiler_reply(0, 0, 256)), (4, 0, 256))
+        self.assertEqual(fields(fixture.boiler_reply(1, 1, 40 * 256)), (5, 1, 40 * 256))
+        self.assertEqual(fields(fixture.boiler_reply(0, 0, 256)), (4, 0, 266))
+        self.assertEqual(fields(fixture.boiler_reply(1, 1, 61 * 256)), (6, 1, 0))
+        self.assertEqual(fields(fixture.boiler_reply(0, 0, 0)), (4, 0, 0))
 
     def test_regular_firmware_reaches_the_portable_opentherm_runner(self):
         firmware = Path("q-duo.factory.bin")
@@ -107,7 +120,19 @@ class PortableOpenThermTests(unittest.TestCase):
                     "scripts.native_spi.run.run_owned", return_value=0) as runner:
                 self.assertEqual(run(firmware, backend="cosim", scenario=scenario), 0)
                 self.assertEqual(runner.call_args.args[0], firmware)
-                self.assertEqual(runner.call_args.args[8], scenario)
+                self.assertEqual(runner.call_args.args[7], scenario)
+
+    def test_energy_and_mqtt_get_distinct_local_services(self):
+        firmware = Path("q-duo.factory.bin")
+        for scenario, extra_ports in (("energy-boundary", {"control": 19464}),
+                                      ("mqtt-reconnect", {"mqtt": 19464})):
+            with self.subTest(scenario=scenario), patch(
+                    "scripts.native_spi.run.factory_info", return_value={"project": "openquatt"}), patch(
+                    "scripts.native_spi.run.reserve_ports") as reserve, patch(
+                    "scripts.native_spi.run.run_owned", return_value=0):
+                self.assertEqual(run(firmware, network="ethernet", scenario=scenario), 0)
+                reserve.assert_called_once_with({"http": 19460, "ethernet": 19461,
+                                                 "uart1": 19462, "cosim": 19463, **extra_ports})
 
     def test_wire_history_cannot_grow_without_limit(self):
         fixture = OpenTherm(Path("unused"))

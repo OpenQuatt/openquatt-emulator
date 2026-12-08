@@ -14,7 +14,6 @@
 #include <vector>
 #include "w5500.h"
 #include "local_services.h"
-#include <cstdlib>
 
 namespace oq_native {
 struct CloseLanFile {
@@ -30,15 +29,6 @@ class EthernetLan {
     unsigned long ota_port;
     unsigned long api_port = 0;
   };
-
-  EthernetLan(W5500& chip, int port, const char* cable_path, FILE* trace)
-      : EthernetLan(chip, port, cable_path, trace,
-                    {fixture_number("OQ_LOCAL_TLS_PORT", 1024, 65535),
-                     fixture_number("OQ_LOCAL_MQTT_PORT", 1024, 65535),
-                     fixture_number("OQ_LOCAL_EPOCH", 1700000000UL, 4000000000UL),
-                     fixture_number("OQ_NATIVE_OTA_PORT", 1024, 65535),
-                     fixture_number("OQ_NATIVE_API_PORT", 1024, 65535)},
-                    process_clock_start()) {}
 
   EthernetLan(W5500& chip, int port, const char* cable_path, FILE* trace, Services services,
               std::chrono::steady_clock::time_point clock_start)
@@ -198,21 +188,6 @@ class EthernetLan {
       i += length;
     }
     return std::nullopt;
-  }
-
-  static Clock::time_point process_clock_start() {
-    static const auto start = Clock::now();
-    return start;
-  }
-
-  static unsigned long fixture_number(const char* name, unsigned long min, unsigned long max) {
-    const char* text = std::getenv(name);
-    if (!text) return 0;
-    char* end = nullptr;
-    const auto value = std::strtoul(text, &end, 10);
-    if (end == text || *end != '\0' || value < min || value > max)
-      throw std::runtime_error("Invalid local service fixture setting");
-    return value;
   }
 
   static in_addr ip(const char* text) {

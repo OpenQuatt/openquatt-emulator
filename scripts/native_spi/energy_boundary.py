@@ -1,4 +1,4 @@
-"""Verify native energy history through an hour or day rollover and a hard reset."""
+"""Verify energy history through an hour or day rollover and a hard reset."""
 from datetime import datetime, timedelta
 from math import ceil
 from urllib.parse import urlencode
@@ -146,6 +146,8 @@ def counters_recovered_once(saved, before, after):
 
 
 class EnergyBoundary(Dynamics):
+    settings = Dynamics.settings + (("select", "Heating Control Mode", "Water Temperature Control (heating curve)"),)
+
     def __init__(self, thermostat, fleet, case, control_port, clock):
         super().__init__(thermostat, fleet)
         self.case, self.port, self.clock = case, control_port, clock

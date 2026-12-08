@@ -5,12 +5,23 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from .defrost_assist import holds_minimum_assist
 from .export_memory import (
     ExportMeasurement, compare_exports, measure_window, payload_evidence, serial_probe_samples,
 )
 from .restart import Restart, odu_clock_continuous, reset_control
 from .qualification import qualify
 from . import test_tooling
+
+
+class DefrostEvidence(unittest.TestCase):
+    def test_minimum_hold_allows_both_firmware_timers_and_rejects_bad_release(self):
+        on_window = (0, 2000)
+        self.assertTrue(holds_minimum_assist(on_window, 15000, 59000, 61000))
+        self.assertTrue(holds_minimum_assist(on_window, 20000, 79000, 81000))
+        self.assertFalse(holds_minimum_assist(on_window, 15000, 55000, 57000))
+        self.assertFalse(holds_minimum_assist(on_window, 20000, 90000, 92000))
+        self.assertFalse(holds_minimum_assist(on_window, 70000, 79000, 81000))
 
 
 class ExportEvidence(unittest.TestCase):

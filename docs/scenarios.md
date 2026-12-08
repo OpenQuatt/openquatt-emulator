@@ -254,17 +254,19 @@ python3 -m scripts.native_spi.run --firmware "$oq_firmware" --network ethernet \
   --scenario defrost-assist --assist-case r1 --name q-duo-defrost-r1
 ```
 
-Gebruik een gewone Q Duo-bin met defrostketelhulp. De proef kiest lokaal 34 °C aanvoer, laat die zakken naar 28 °C en gebruikt de productietimers. De CLI stopt na een afgeronde proef plus 15 gastseconden of op de ingestelde hostlimiet. De hoofdcontroles staan onder `dynamics.checks`.
+Gebruik een gewone Q Duo-bin met defrostketelhulp. De proef kiest lokaal 34 °C aanvoer, wacht na het opstarten op een geldige aanvoerreferentie en laat de aanvoer tijdens defrost zakken naar 28 °C. De productietimers blijven actief. De CLI stopt na een afgeronde proef plus 15 gastseconden of op de ingestelde hostlimiet. De hoofdcontroles staan onder `dynamics.checks`.
 
 | `--assist-case` | Wat de proef controleert |
 | --- | --- |
-| `r1` | Opt-in, afwijzing van een korte melding, 10 s bevestiging, 60 s minimumduur, 120 s herinschakelwachttijd, begrenzing van het keteldoel en aanvoersensoruitval. |
+| `r1` | Opt-in, afwijzing van een korte melding, 10 s bevestiging, 60 s minimumduur, 120 s herinschakelwachttijd, begrenzing van het keteldoel en aanvoersensoruitval. Na ketelbedrijf wacht de proef ook de 300 s voor een geldige aanvoerreferentie af. |
 | `ot` | Warmstartblokkade bij 42,5 °C, afkoeling naar 30 °C, CH en `TSet` op de bus, geen R1-activiteit en vrijgave naar CM2. |
 | `curve` | Stooklijnbedrijf. Flowverlies laat R1 afvallen en herstel start dezelfde defrosthulp niet opnieuw. |
 | `expire` | R1 valt na 900 gastseconden af bij een hangende defrostmelding en blijft daarna uit. |
 | `handover` | Normale Duo-hulp in CM3 gaat via haar eigen timers over naar defrosthulp. `demand-drop` verlaagt de vraag, `held-load` gebruikt hoge vraag en een verhoogde uitschakeldrempel. Kies met `--handover-variant`. |
 
 Voor R1 en de R1-varianten reageert de virtuele OpenTherm-ketel niet. De runner meet GPIO16 rechtstreeks en gebruikt CM3-overgangen voor de timerintervallen. De gemeten R1-onderbrekingen tijdens `handover` staan apart in het rapport. Reserveer voor de volledige 900 s- en handoverproef ruim voldoende rekentijd. Controleer of de gastklok bij parallelle runs snel genoeg vordert.
+
+Bij de R1-proef kan CM3 langer actief blijven dan de minimumduur van 60 s. De firmware wacht ook tot de defrostmelding 60 s weg is. De runner controleert de minimumduur, de vrijgave en het relais afzonderlijk.
 
 ## OpenTherm-setpointgrenzen
 
@@ -292,7 +294,7 @@ python3 -m scripts.native_spi.run --firmware "$oq_firmware" --network ethernet \
   --ota-python "$oq_esphome_python" --name q-duo-ota
 ```
 
-De runner reserveert vier lokale poorten vanaf `--port-base`, of vijf met OTA. Alleen de eigen flashkopie is schrijfbaar. Het rapport controleert de originele firmwarehash, beide boots, de nieuwe app-partitie en de exacte geschreven OTA-bytes. Het legt vast welke verzoeken naar `/energy/history` een volledig antwoord kregen terwijl de OTA-client actief was. Die sessie omvat ook de handshake en het wachten op bevestiging. Om samenloop met een specifieke firmwaremutex te bewijzen, voeg je firmwaremarkers voor lockbezit en shutdown toe aan een gerichte testbuild.
+Houd voor Ethernet-herstart `--port-base` t/m `--port-base + 4` vrij. OTA gebruikt ook `--port-base + 5`. Alleen de eigen flashkopie is schrijfbaar. Het rapport controleert de originele firmwarehash, beide boots, de nieuwe app-partitie en de exacte geschreven OTA-bytes. Het legt vast welke verzoeken naar `/energy/history` een volledig antwoord kregen terwijl de OTA-client actief was. Die sessie omvat ook de handshake en het wachten op bevestiging. Om samenloop met een specifieke firmwaremutex te bewijzen, voeg je firmwaremarkers voor lockbezit en shutdown toe aan een gerichte testbuild.
 
 ## Geheugen tijdens een export
 
@@ -356,7 +358,7 @@ De stopmelding heeft een resolutie van één seconde. Voor de minimum-uit-tijd g
 
 ## Vorstcirculatie en pompuitloop
 
-Beide proeven draaien lokaal op de native backend op Apple Silicon. Gebruik de gewone Q Duo-factory-bin van de revisie die je wilt beoordelen. De lange scenario’s in deze secties zijn losse CLI-proeven voor de lokale HIL.
+Beide proeven draaien via de CLI. Gebruik de gewone Q Duo-factory-bin van de revisie die je wilt beoordelen.
 
 ```sh
 python3 -m scripts.native_spi.run --firmware "$oq_firmware" \
@@ -377,7 +379,7 @@ python3 -m scripts.native_spi.run --firmware "$oq_firmware" \
   --network ethernet --scenario odu-profile-recovery --port-base 19620 --name q-duo-odu-profielen
 ```
 
-Deze native proef gebruikt twee virtuele V1.5-buitenunits. Via de normale web-API stelt de runner P276 (`3275`) en het bodemplaatprofiel (`3236–3238`) in. Hij wacht op stabiel CM98 en herstart alleen HP2 ongeveer 400 gastmilliseconden tussen Modbus-polls. De controller moet HP2 online blijven zien. Bij de periodieke controle rond 600 gastseconden moeten de afwijkende registerwaarden opnieuw worden geschreven en teruggelezen. HP1 moet alleen de twee profieluitlezingen krijgen.
+Deze proef gebruikt twee virtuele V1.5-buitenunits. Via de normale web-API stelt de runner P276 (`3275`) en het bodemplaatprofiel (`3236–3238`) in. Hij wacht op stabiel CM98 en herstart alleen HP2 ongeveer 400 gastmilliseconden tussen Modbus-polls. De controller moet HP2 online blijven zien. Bij de periodieke controle rond 600 gastseconden moeten de afwijkende registerwaarden opnieuw worden geschreven en teruggelezen. HP1 moet alleen de twee profieluitlezingen krijgen.
 
 Controleer `dynamics.odu_reset`, `profile_frames`, `interval_ms` en de afzonderlijke checks. Laat de gastklok de productie-interval volmaken. De standaarddeadline van 1050 hostseconden biedt ruimte voor boot en configuratie. Draait de gastklok langzaam, geef de proef meer hosttijd. De proef gebruikt uitsluitend de virtuele controller en de eigen flashkopie.
 
@@ -396,10 +398,10 @@ Het rapport toont de sessies, beide ontvangen waarden en bewezen overlap van SSE
 
 ### Versleutelde Home Assistant API erbij
 
-Gebruik voor `--ha-api` de Python-omgeving van ESPHome of installeer in een aparte venv `aioesphomeapi==46.12.0`. De probe gebruikt de loopbackpoort op `--port-base + 4` en vraagt via de normale ESPHome-provisioning een tijdelijke Noise-sleutel aan op de verse virtuele flash. Gebruik een bin waarop die provisioning beschikbaar is. De HA-client gebruikt alleen entiteitsuitlezingen. De API-sleutel blijft in de lokale probe en de virtuele flash. De MQTT-fixture wijzigt uitsluitend de virtuele testinstellingen.
+Gebruik voor `--ha-api` de Python-omgeving van ESPHome of installeer in een aparte venv `aioesphomeapi==46.12.0`. De broker gebruikt `--port-base + 4` en de HA-probe gebruikt `--port-base + 5`. De probe vraagt via de normale ESPHome-provisioning een tijdelijke Noise-sleutel aan op de verse virtuele flash. Gebruik een bin waarop die provisioning beschikbaar is. De HA-client gebruikt alleen entiteitsuitlezingen. De API-sleutel blijft in de lokale probe en de virtuele flash. De MQTT-fixture wijzigt uitsluitend de virtuele testinstellingen.
 
 ```sh
-python3 -m scripts.native_spi.run --backend native --firmware "$oq_firmware" \
+python3 -m scripts.native_spi.run --firmware "$oq_firmware" \
   --network ethernet --scenario mqtt-reconnect --ha-api \
   --port-base 19630 --name q-duo-ha-mqtt
 ```
@@ -416,10 +418,10 @@ python3 -m scripts.native_spi.run --firmware "$oq_firmware" \
   --port-base 19610 --name q-duo-energy-hour
 python3 -m scripts.native_spi.run --firmware "$oq_firmware" \
   --network ethernet --scenario energy-boundary --energy-case day \
-  --port-base 19614 --name q-duo-energy-day
+  --port-base 19620 --name q-duo-energy-day
 ```
 
-De lokale SNTP-fixture zet de klok op 15 januari 2026, acht minuten voor de grens in `Europe/Amsterdam`. De virtuele buitenunits leveren verbruik en warmte via de gewone firmwarepaden. De runner leest de werkelijke uur- en dagrecords uit `/energy/history`. Elke variant start op een eigen flashkopie van dezelfde factory-bin.
+De lokale SNTP-fixture zet de klok op 15 januari 2026, acht minuten voor de grens in `Europe/Amsterdam`. De runner kiest de stooklijn via de web-API om de warmtevraag voor de archiefproef reproduceerbaar te starten. De virtuele buitenunits leveren verbruik en warmte via de gewone firmwarepaden. De runner leest de werkelijke uur- en dagrecords uit `/energy/history`. Elke variant start op een eigen flashkopie van dezelfde factory-bin.
 
 - `hour` loopt van 11:52 over 12:00. Het afgesloten uur moet behouden blijven. De runner slaat een tussenstand op, laat de teller verder oplopen en voert een harde herstart uit. Energie die nog ontbrak in het uurarchief moet in het herstartuur terechtkomen met een herstelmarkering. De uursom moet na herstel aansluiten op de herstelde dagteller. De herstelde waarde moet tussen het opgeslagen energiecheckpoint en de laatste meting vóór de reset liggen, met een afrondingsmarge op die bovengrens. Een harde reset kan het laatste nog niet opgeslagen deel van de live teller verliezen. Na opslaan controleert de runner de herstelmarkering ook in het flasharchief.
 - `day` loopt van 23:52 over middernacht. De vorige dag moet één definitief dagrecord krijgen met de bijbehorende uurrecords. De runner volgt de nieuwe dag minstens 75 gastseconden. Hij controleert of de nieuwe teller vanaf nul oploopt en of de uursom aansluit op de nieuwe dagteller. Zo kan een meegekomen dagtotaal ook opvallen als de uursom vlak na middernacht toevallig nog aansluit. De vorige dag en zijn uurarchief moeten na een harde herstart gelijk blijven.
