@@ -60,7 +60,7 @@ void VirtualOpenTherm::setup() {
   ESP_LOGI(TAG,
            "OQ_OT_PEER_BUILD {\"schema\":1,\"profile\":\"%s\",\"source_sha256\":\"%s\","
            "\"tx_channel\":1,\"rx_channel\":%d,\"self_test\":true,\"loopback\":\"%s\"}",
-           this->profile(), this->source_sha256(), this->boiler_role_ ? 6 : -1, this->boiler_role_ ? "0:4,1:2" : "1:4");
+           this->profile(), this->source_sha256(), this->boiler_role_ ? 6 : -1, this->boiler_role_ ? "0:6,1:4" : "1:4");
 }
 
 bool VirtualOpenTherm::initialize_() {

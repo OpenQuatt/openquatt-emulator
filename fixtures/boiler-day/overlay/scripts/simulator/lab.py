@@ -250,7 +250,7 @@ def main(argv=None):
         lock = acquire_lock()
         if args.command == "build" or getattr(args, "build", False):
             build_lab(args.esphome, args.install, args.lab_profile)
-        elif args.install and not BINARY.is_file():
+        elif args.install:
             emulator.install_emulator(BINARY)
         if args.command == "build":
             return 0

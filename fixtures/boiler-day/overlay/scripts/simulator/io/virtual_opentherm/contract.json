@@ -16,7 +16,7 @@
       "build": "simulator_ot_boiler",
       "role": "boiler",
       "marker": "ot-boiler-duplex-v1",
-      "loopback": "0:4,1:2",
+      "loopback": "0:6,1:4",
       "thermostat_ingress": false,
       "thermostat_ack_capture": false,
       "boiler_duplex": true,

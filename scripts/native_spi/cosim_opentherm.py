@@ -1,10 +1,21 @@
-"""Timed GPIO OpenTherm peers for the explicit Q Duo lab image."""
+"""Timed GPIO OpenTherm peers for the Q Duo image."""
+import math
 import struct
 
 from . import cosim
 
 HALF_NS = 500_000
 SECOND = 1_000_000_000
+
+
+def input_f88(path, default):
+    value = float(path.read_text().strip()) if path is not None else default
+    if not math.isfinite(value):
+        raise ValueError("OpenTherm fixturewaarde buiten het f8.8-bereik")
+    encoded = round(value * 256)
+    if not -32768 <= encoded <= 32767:
+        raise ValueError("OpenTherm fixturewaarde buiten het f8.8-bereik")
+    return encoded & 0xFFFF
 
 
 def word(kind, data_id, data):
@@ -62,13 +73,22 @@ class Outgoing:
 
 
 class OpenTherm:
-    def __init__(self, thermostat):
+    def __init__(self, thermostat, *, setpoint=None, room=None, boiler_water=None, boiler_connected=True):
         self.thermostat = thermostat
+        self.setpoint = setpoint
+        self.room = room
+        self.boiler_water = boiler_water
+        self.boiler_connected = boiler_connected
         self.events = []
-        self.next_ott = 6 * SECOND
+        self.reset(0)
+
+    def reset(self, at):
+        self.events.clear()
+        self.next_ott = at + 6 * SECOND
         self.index = 0
         self.target = 0
         self.modulation = 25600
+        self.ch_enabled = False
         self.decoders = {14: Outgoing(), 48: Outgoing()}
 
     def record(self, link, direction, at, raw):
@@ -94,23 +114,36 @@ class OpenTherm:
         if at < self.next_ott:
             return
         heat = self.thermostat.read_text().strip()
+        if heat == "x":
+            self.next_ott = at + 100_000_000
+            return
         if heat not in ("0", "1"):
             raise ValueError("Unknown thermostat heat state")
-        raw = (word(0, 0, int(heat) << 8), word(1, 16, 21 * 256),
-               word(1, 24, 19 * 256))[self.index % 3]
+        frames = (word(0, 0, int(heat) << 8), word(1, 1, 40 * 256),
+                  word(1, 16, input_f88(self.setpoint, 21)), word(1, 24, input_f88(self.room, 19)))
+        raw = frames[self.index % len(frames)]
         self.send(peer, "ott", 21, at + 80_000_000, raw)
         self.index += 1
         self.next_ott = at + SECOND
 
     def boiler_reply(self, kind, data_id, data):
+        if kind == 0 and data_id == 0:
+            self.ch_enabled = bool(data & 0x0100)
+            return word(4, 0, (data & 0xff00) | (0x000A if self.ch_enabled and self.target else 0))
         if kind == 1:
             if data_id == 1:
+                if data > 60 * 256:
+                    return word(6, data_id, 0)
                 self.target = data
             if data_id == 14:
+                if data > 100 * 256:
+                    return word(6, data_id, 0)
                 self.modulation = data
-            return word(5 if data_id in (1, 2, 14, 124, 126) else 7, data_id, data)
-        values = {0: data & 0xff00, 1: self.target, 3: 0x0101, 5: 0, 14: self.modulation,
-                  15: 0x1414, 17: 0, 18: 384, 25: 10880, 26: 12288, 28: 8960,
+            return word(5, data_id, data) if data_id in (1, 2, 14, 124, 126) else word(7, data_id, 0)
+        if data_id == 25:
+            return word(4, data_id, input_f88(self.boiler_water, 42.5))
+        values = {1: self.target, 3: 0x0101, 5: 0, 14: self.modulation,
+                  15: 0x1414, 17: 7680 if self.ch_enabled and self.target else 0, 18: 384, 26: 12288, 28: 8960,
                   48: 0x3c23, 49: 0x3c14, 56: 12800, 57: 15360, 115: 0, 125: 563, 127: 0x0101}
         return word(4 if data_id in values else 7, data_id, values.get(data_id, 0))
 
@@ -124,6 +157,6 @@ class OpenTherm:
         link = "ott" if pin == 14 else "otb"
         self.record(link, "controller-tx", start, raw)
         kind, data_id, data = fields(raw)
-        if link == "otb" and kind in (0, 1):
+        if link == "otb" and self.boiler_connected and kind in (0, 1):
             reply = self.boiler_reply(kind, data_id, data)
             self.send(peer, link, 47, start + 110_000_000, reply)

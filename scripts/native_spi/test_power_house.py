@@ -158,7 +158,7 @@ class NormalPowerHouse(unittest.TestCase):
         for scenario,climate in (("compatibility","cold"),("power-house","unknown")):
             with self.assertRaisesRegex(ValueError,"climate"):
                 run(Path("missing.bin"),scenario=scenario,power_house_climate=climate)
-        with self.assertRaisesRegex(ValueError,"device mode"):
+        with self.assertRaisesRegex(ValueError,"--mode device"):
             run(Path("missing.bin"),scenario="power-house",mode="baseline")
 
     def test_keepalive_continues_after_completion_without_reopening_phases(self):

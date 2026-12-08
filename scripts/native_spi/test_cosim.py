@@ -4,7 +4,7 @@ import struct
 import threading
 import unittest
 
-from .cosim import CosimPeer, fields, MAX_FRAME, read_frame, spi_reply, uint, message
+from .cosim import BOILER_RELAY, CosimPeer, fields, MAX_FRAME, read_frame, registration, spi_reply, uint, message
 from .memory_comparison import require_match, runtime_fingerprint
 from .qualification import qualify
 from .run import run
@@ -41,10 +41,28 @@ class CosimProtocolTest(unittest.TestCase):
             self.assertEqual(emulator_socket.recv(1), b"")
             peer.disconnect()
 
+    def test_defrost_records_relay_edges_in_guest_time(self):
+        plain = fields(fields(fields(registration())[4])[3])[1]
+        observed = fields(fields(fields(registration(relay=True))[4])[3])[1]
+        self.assertEqual(fields(observed)[2] ^ fields(plain)[2], 1 << BOILER_RELAY)
+
+        peer = CosimPeer.__new__(CosimPeer)
+        peer.clock_ms = 0
+        peer.opentherm = None
+        peer.relay_edges = []
+        for usec, pin, level in ((1000, BOILER_RELAY, 1), (2000, BOILER_RELAY, 1),
+                                 (3000, 17, 0), (4000, BOILER_RELAY, 0)):
+            peer.observe({1: usec * 1000, 3: uint(1, pin) + uint(2, level)})
+        self.assertEqual(peer.relay_edges, [{"kind": "r1", "guest_us": 1000, "energized": True},
+                                            {"kind": "r1", "guest_us": 4000, "energized": False}])
+
     def test_unsupported_modes_fail_before_loading_firmware(self):
-        for options in ({"network": "ethernet", "scenario": "pr-memory"}, {"memory_export": "recorder"}, {"scenario": "odu-response"}):
-            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "Q Duo-rooktest"):
-                run(None, backend="cosim", **options)
+        invalid = (({"backend": "native"}, "--backend cosim"), ({"mode": "trace"}, "--mode device"),
+                   ({"network": "ethernet", "scenario": "pr-memory"}, "pr-memory vereist"),
+                   ({"memory_export": "recorder"}, "exportmeting vereist"))
+        for options, message in invalid:
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                run(None, **options)
 
     def test_ntp_fixture_requires_both_a_reply_and_observed_guest_time(self):
         report = {"duration_s": 90, "ntp_fixture": {"epoch": 1768474320}}

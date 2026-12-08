@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.error
@@ -26,11 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "configs/emulator/duo_wifi.yaml"
 BUILD = ROOT / ".esphome/build/emulator_q_duo/build"
-VERSION = "0.51.0"
+VERSION = "1.5.0"
 ARCHIVES = {
-    ("Darwin", "arm64"): ("aarch64-apple-darwin", "ab02524bd286ce84577639731d0e48d623ce9be65e45d9e1246dd220c1476102"),
-    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "3fca854df8d1fc2fc73e37f3a4e9db214166d0e07dfdbd4702019fd9dcc3146f"),
-    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "2b9e157470edb8b03167996550292c6df8cc6716025ebad8927db950d7931417"),
+    ("Darwin", "arm64"): ("aarch64-apple-darwin", "92be71a6952934ce0c44dd96754fe94b30156b3e7212edd185ad48de076f3336",
+                          "5a25d1ea80d1e4809c498f915ab4f7feecd5813d4c91c4e96b7749c64393c99a"),
+    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "db3547cd824963a517a372cd646b63e4182110102934b5a02072af57de9cf48f",
+                           "df21a9b43c4edc3b3f802bcddca3394e1a303370c0b767361141b63dd96a14d9"),
+    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9",
+                          "2f6b2318ee13fad308262f486f3e4f27fb3eaae92acedc7ae04e824c6d9c6417"),
 }
 MAX_LOG_BYTES = 16 * 1024 * 1024
 FIELDS = ("uptime_ms", "internal_free", "internal_min_free", "internal_largest_block", "psram_free", "main_stack_hwm_bytes")
@@ -42,11 +46,28 @@ class TestFailure(RuntimeError):
     pass
 
 
-def install_emulator(destination: Path) -> Path:
+def platform_archive():
     key = (platform.system(), platform.machine())
     if key not in ARCHIVES:
         raise TestFailure(f"No pinned emulator binary for {key}; use Linux/WSL or macOS Apple Silicon")
-    target, expected = ARCHIVES[key]
+    return ARCHIVES[key]
+
+
+def verify_emulator(binary: Path) -> str:
+    _, _, executable_sha = platform_archive()
+    if not binary.is_file() or hashlib.sha256(binary.read_bytes()).hexdigest() != executable_sha:
+        raise TestFailure(f"Expected the pinned esp-emu {VERSION} executable; rerun with --install")
+    return executable_sha
+
+
+def install_emulator(destination: Path) -> Path:
+    target, expected, _ = platform_archive()
+    try:
+        verify_emulator(destination)
+    except TestFailure:
+        pass
+    else:
+        return destination
     url = f"https://github.com/espressif/esp-emulator/releases/download/v{VERSION}/esp-emu-{VERSION}-{target}.tar.gz"
     print(f"Downloading pinned esp-emu {VERSION} ({target})", flush=True)
     with urllib.request.urlopen(url, timeout=120) as response:
@@ -60,10 +81,12 @@ def install_emulator(destination: Path) -> Path:
         source = archive.extractfile(members[0])
         assert source is not None
         destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_suffix(".download")
-        temporary.write_bytes(source.read())
-        temporary.chmod(0o755)
-        temporary.replace(destination)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as folder:
+            temporary = Path(folder) / "esp-emu"
+            temporary.write_bytes(source.read())
+            verify_emulator(temporary)
+            temporary.chmod(0o755)
+            temporary.replace(destination)
     return destination
 
 
@@ -410,18 +433,14 @@ def main(argv=None) -> int:
             build(args.esphome, output)
             report["build_wall_seconds"] = round(time.monotonic() - build_started, 3)
         binary = args.emulator.resolve()
-        if not binary.is_file():
-            if not args.install:
-                raise TestFailure("Emulator missing; rerun with --install")
+        if args.install:
             binary = install_emulator(binary)
-        version = subprocess.run([str(binary), "--version"], text=True, capture_output=True, check=True).stdout.strip()
-        if not re.search(rf"\bv?{re.escape(VERSION)}\b", version):
-            raise TestFailure(f"Expected esp-emu v{VERSION}, got {version}")
+        executable_sha = verify_emulator(binary)
         if not args.firmware.is_file() or not args.elf.is_file():
             raise TestFailure("Factory firmware or ELF missing; rerun with --build")
         report["firmware_sha256"] = hashlib.sha256(args.firmware.read_bytes()).hexdigest()
         report["config_sha256"] = hashlib.sha256(CONFIG.read_bytes()).hexdigest()
-        report["emulator_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+        report["emulator_sha256"] = executable_sha
         report["git_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         report["git_dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip())
         report["runner_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()

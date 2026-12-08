@@ -101,7 +101,7 @@ class Manager:
             job_id = uuid.uuid4().hex
             command = [sys.executable, "-m", "scripts.native_spi.run", "--firmware", str(self.selected["path"]),
                        "--seconds", str(duration), "--temperature", str(temperature), "--mode", "device",
-                       "--name", "ui-" + job_id[:8], "--network", network]
+                       "--name", "ui-" + job_id[:8], "--network", network, "--backend", "cosim"]
             process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True,
                                        env=dict(os.environ, PYTHONUNBUFFERED="1"))
@@ -178,7 +178,7 @@ class Manager:
                 if active:
                     phase = details.get("phase", "testing")
                 else:
-                    phase = "passed" if details.get("status") == "PASS_NATIVE_EXTENSION" else "stopped" if self.stop_requested or details.get("status") == "STOPPED" else "failed"
+                    phase = "passed" if details.get("status") == "PASS_COSIM" else "stopped" if self.stop_requested or details.get("status") == "STOPPED" else "failed"
             elif self.process is not None and not active and not self.stop_requested:
                 phase = "failed"
             web_port = details.get("web_port") if active and details else None

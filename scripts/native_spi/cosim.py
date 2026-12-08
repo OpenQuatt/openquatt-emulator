@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import math
 import socket
 import struct
 import threading
@@ -84,7 +85,10 @@ def read_frame(stream):
     return fields(frame[2 + topic_size:])
 
 
-def registration(ethernet=False, opentherm=False, modbus=False):
+BOILER_RELAY = 16
+
+
+def registration(ethernet=False, opentherm=False, modbus=False, relay=False):
     pins = b"".join(uint(index, pin) for index, pin in enumerate((CS, CLK, MOSI, MISO), 1))
     spi = message(3, pins)
     watch = 1 << CS
@@ -97,6 +101,8 @@ def registration(ethernet=False, opentherm=False, modbus=False):
     if opentherm:
         drive |= (1 << 21) | (1 << 47)
         watch |= (1 << 14) | (1 << 48)
+    if relay:
+        watch |= 1 << BOILER_RELAY
     claims.append(message(1, uint(1, drive) + uint(2, watch)))
     if modbus:
         claims.append(message(4, uint(1, MODBUS_TX) + uint(2, MODBUS_RX)))
@@ -108,15 +114,23 @@ def spi_reply(correlation_id, data):
 
 
 class CosimPeer:
-    def __init__(self, library, temperature, ethernet=None, opentherm=None, tls_port=0, modbus=None):
+    def __init__(self, library, temperature, ethernet=None, opentherm=None, tls_port=0, modbus=None, *,
+                 mqtt_port=0, ota_port=0, api_port=0, rtd_control=None, monitor_relay=False):
         self.modbus = modbus
         self.uart_tx = self.uart_replies = 0
         self.opentherm = opentherm
+        self.rtd_control = rtd_control
+        self.rtd_samples = []
+        self.relay_edges = [] if monitor_relay else None
         self.lib = ctypes.CDLL(str(library))
         self.lib.oq_cosim_rtd_create.argtypes = [ctypes.c_double]
         self.lib.oq_cosim_rtd_create.restype = ctypes.c_void_p
         self.lib.oq_cosim_rtd_select.argtypes = [ctypes.c_void_p, ctypes.c_int]
         self.lib.oq_cosim_rtd_select.restype = None
+        self.lib.oq_cosim_rtd_temperature.argtypes = [ctypes.c_void_p, ctypes.c_double]
+        self.lib.oq_cosim_rtd_temperature.restype = None
+        self.lib.oq_cosim_rtd_sample.argtypes = [ctypes.c_void_p]
+        self.lib.oq_cosim_rtd_sample.restype = ctypes.c_double
         self.lib.oq_cosim_rtd_exchange.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
         self.lib.oq_cosim_rtd_exchange.restype = ctypes.c_int
         self.lib.oq_cosim_rtd_destroy.argtypes = [ctypes.c_void_p]
@@ -127,7 +141,8 @@ class CosimPeer:
         self.lan = None
         if ethernet is not None:
             try:
-                self.lan = Ethernet(self.lib, *ethernet, self.drive, tls_port=tls_port)
+                self.lan = Ethernet(self.lib, *ethernet, self.drive, tls_port=tls_port,
+                                    mqtt_port=mqtt_port, ota_port=ota_port, api_port=api_port)
             except BaseException:
                 self.lib.oq_cosim_rtd_destroy(self.rtd)
                 raise
@@ -156,7 +171,7 @@ class CosimPeer:
     def serve(self):
         try:
             self.send(registration(self.lan is not None, self.opentherm is not None,
-                                   self.modbus is not None))
+                                   self.modbus is not None, self.relay_edges is not None))
             with self.socket.makefile("rb") as stream:
                 while not self.stopping.is_set():
                     packet = read_frame(stream)
@@ -174,6 +189,8 @@ class CosimPeer:
             self.clock_ms = event_ms
             self.last_spi_reply_ms = None
             self.lib.oq_cosim_rtd_select(self.rtd, False)
+            if self.opentherm:
+                self.opentherm.reset(at)
             if self.lan:
                 self.lan.irq = None
             return
@@ -193,10 +210,15 @@ class CosimPeer:
                 self.lan.service(at)
         elif 3 in packet:
             gpio = fields(packet[3])
+            pin, level = gpio.get(1), gpio.get(2, 0)
             if self.opentherm is not None:
-                self.opentherm.edge(self, gpio.get(1), at, gpio.get(2, 0))
-            if gpio.get(1) == CS:
-                self.lib.oq_cosim_rtd_select(self.rtd, not gpio.get(2))
+                self.opentherm.edge(self, pin, at, level)
+            if pin == CS:
+                self.select_rtd(not level)
+            elif pin == BOILER_RELAY and self.relay_edges is not None:
+                energized = bool(level)
+                if not self.relay_edges or self.relay_edges[-1]["energized"] != energized:
+                    self.relay_edges.append({"kind": "r1", "guest_us": at // 1000, "energized": energized})
         elif 10 in packet and self.modbus is not None:
             uart = fields(packet[10])
             data = uart.get(2)
@@ -232,12 +254,23 @@ class CosimPeer:
                 value = self.lib.oq_cosim_rtd_exchange(self.rtd, tx[index] if index < len(tx) else 0)
                 if value < 0:
                     raise RuntimeError("MAX31865 weigerde de SPI3-transactie")
-                reply.append(value)
+                reply.append(value & 0xFF)
+                if self.rtd_control is not None and index < read_size and value & 0x100:
+                    sample = self.lib.oq_cosim_rtd_sample(self.rtd)
+                    self.rtd_samples.append({"guest_us": at // 1000, "fixture_c": sample if math.isfinite(sample) else None})
             self.transfers += 1
             if read_size:
                 self.send(spi_reply(request.get(1, 0), bytes(reply[:read_size])))
                 self.replies += 1
                 self.last_spi_reply_ms = event_ms
+
+    def select_rtd(self, active):
+        if active and self.rtd_control is not None:
+            temperature = float(self.rtd_control.read_text().strip())
+            if not math.isfinite(temperature) or not 0 <= temperature <= 100:
+                raise ValueError("PT1000-fixturetemperatuur ligt buiten 0–100 °C")
+            self.lib.oq_cosim_rtd_temperature(self.rtd, temperature)
+        self.lib.oq_cosim_rtd_select(self.rtd, active)
 
     def disconnect(self):
         self.stopping.set()

@@ -3,10 +3,12 @@ import json
 from urllib.parse import urlencode
 
 from .dynamics import Dynamics, entity, near, value
+from .thermostat_setpoint import set_input
 
 OPT = "Boiler assist during defrost"
 NORMAL = "Boiler assist enabled"
 PRESENT = "Auxiliary heat source connected"
+REFERENCE_SETTLE_MS = 300_000
 
 
 def write_setting(get, domain, name, target):
@@ -39,7 +41,7 @@ class DefrostAssist(Dynamics):
         self.settings_pending += [("select", "Water Supply Source", "Local"),
                                   ("select", "Boiler connection", "OpenTherm" if self.case == "ot" else "R1")]
         self.temp(34)
-        self.boiler_water.write_text("42.5\n")
+        set_input(self.boiler_water, 42.5)
         self.stable_since = None
         self.previous_ms = None
         self.next_refresh_ms = 0
@@ -142,9 +144,10 @@ class DefrostAssist(Dynamics):
         if self.case == "r1" and stage not in ("warm", "disabled", "clear"):
             return self.observe_timers(get, stage, sample, points, clear, cm2_idle, assisted)
         if stage == "warm":
+            # At boot the firmware assumes recent boiler heat. Give its supply reference time to settle.
             if self.hold(cm2_idle and flowing and bool(running) and near(f["supply"], 34, 0.25)
                          and f["fallback"] is False and (self.case != "ot" or f["otb_link"] is True)
-                         and ms > 140000, ms, 8000):
+                         and ms > REFERENCE_SETTLE_MS, ms, 8000):
                 self.result["unit"] = max(running, key=lambda i: sample["odus"][i]["frequency_hz"]) + 1
                 points["reference"] = sample
                 if self.case == "r1":
@@ -175,7 +178,7 @@ class DefrostAssist(Dynamics):
                              and "too high" in str(reason).lower(), ms, 10000):
                     points["hot_boiler_blocked"] = sample
                     self.result["fixtures"]["ot_cool"] = ms
-                    self.boiler_water.write_text("30\n")
+                    set_input(self.boiler_water, 30)
                     self.step("ot_cooled")
                 return
             if self.hold(defrost and assisted and flowing and near(f["supply"], 28, 0.25) and
@@ -387,11 +390,9 @@ class DefrostAssist(Dynamics):
                     self.result["decision_log"] = json.loads(data).get("events", [])
                 self.step("complete")
 
-    def finalize(self, report):
+    def finalize(self, *, relay, ot_events):
         p = self.result["points"]
-        events = [json.loads(line) for line in (self.thermostat.parent / "mmio.jsonl").read_text().splitlines()]
-        relay = [e for e in events if e["kind"] == "r1"]
-        ot = [e for e in events if e["kind"] == "opentherm" and e["link"] == "otb"]
+        ot = [event for event in ot_events if event["link"] == "otb"]
         checks = {"fresh_flash_opt_out": self.result.get("default_opt_out") is True,
                   "reference_frozen_through_dip": {"reference", "latched", "dip"}.issubset(p),
                   "clear_returns_to_cm2": "clear" in p}

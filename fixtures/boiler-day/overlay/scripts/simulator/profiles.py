@@ -19,7 +19,7 @@ LAB_PROFILES = {
     "ot-thermostat": LabProfile("ot-thermostat", "q-duo-ot-thermostat-v1", "configs/emulator/opentherm_lab.yaml",
         ".esphome/build/simulator_ot_thermostat/build", loopbacks="1:4", peer="thermostat"),
     "ot-boiler": LabProfile("ot-boiler", "q-duo-ot-boiler-v1", "configs/emulator/opentherm_boiler_lab.yaml",
-        ".esphome/build/simulator_ot_boiler/build", loopbacks="0:4,1:2", peer="boiler"),
+        ".esphome/build/simulator_ot_boiler/build", loopbacks="0:6,1:4", peer="boiler"),
     "local-flow": LabProfile("local-flow", "q-duo-local-flow-v1", "configs/emulator/flow_lab.yaml",
         ".esphome/build/simulator_flow_lab/build"),
     "hardware-memory": LabProfile("hardware-memory", "q-duo-hardware-memory-v1", "configs/hil/memory_qualification_duo_wifi.yaml",

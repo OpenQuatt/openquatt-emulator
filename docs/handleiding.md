@@ -30,27 +30,13 @@ cd openquatt-emulator
 
 ### Espressif-runtime klaarzetten
 
-Gebruik exact esp-emu **0.51.0 voor macOS arm64**. De hostuitbreiding gebruikt interne adressen en functies van die specifieke build. Het archief en het uitgepakte programma hebben elk hun eigen SHA-256. Onderstaande opdrachten stoppen bij een verkeerde checksum. [Espressif-release 0.51.0](https://github.com/espressif/esp-emulator/releases/tag/v0.51.0)
+Installeer esp-emu **1.5.0** vanuit de emulatorcheckout. De installer controleert de SHA-256 van het archief en het uitgepakte programma. [Espressif-release 1.5.0](https://github.com/espressif/esp-emulator/releases/tag/v1.5.0)
 
 ```sh
-(
-  set -e
-  oq_asset=esp-emu-0.51.0-aarch64-apple-darwin
-  oq_download=.tmp/native-spi/download
-  mkdir -p "$oq_download" .tmp/native-spi/runtime
-  curl --fail --location \
-    "https://github.com/espressif/esp-emulator/releases/download/v0.51.0/$oq_asset.tar.gz" \
-    --output "$oq_download/$oq_asset.tar.gz"
-  printf 'ab02524bd286ce84577639731d0e48d623ce9be65e45d9e1246dd220c1476102  %s\n' \
-    "$oq_download/$oq_asset.tar.gz" | shasum -a 256 -c -
-  tar -xzf "$oq_download/$oq_asset.tar.gz" -C "$oq_download"
-  printf '162761d52bcee36fe8be5fd039202fed5873ca550a83a12229038311a4bbc18c  %s\n' \
-    "$oq_download/$oq_asset/esp-emu" | shasum -a 256 -c -
-  install -m 755 "$oq_download/$oq_asset/esp-emu" .tmp/native-spi/runtime/esp-emu.original
-)
+python3 -m scripts.native_spi.cosim_build
 ```
 
-Wie het archief via de browser downloadt, kan het lokaal uitpakken en het bestand `esp-emu` onder dezelfde naam `.tmp/native-spi/runtime/esp-emu.original` plaatsen. Controleer met `shasum -a 256 .tmp/native-spi/runtime/esp-emu.original` of de hash overeenkomt met de tweede waarde hierboven.
+De werkbank en CLI laden allebei `.tmp/native-spi/runtime/esp-emu.cosim`.
 
 ### Linux en Windows met WSL2
 
@@ -81,7 +67,7 @@ python3 -m scripts.native_spi.pr_suite --backend cosim --profile herstart,netwer
   --firmware /pad/naar/firmware.factory.bin --port-base 19600 --output ./oq-hil-resultaten
 ```
 
-Dit geeft webbelasting en geheugen, softwareherstart, Ethernet met lokale NTP en Ethernet-naar-Wi-Fi. Elke proef begint met een eigen flashkopie. Gebruik voor de desktopwerkbank en de profielen `modbus`, `energie` en `alles` de lokale macOS-backend. Het profiel `uitgebreid` voegt [HTTPS, Power House, lowflowherstel en stooklijn](ubuntu-scenarios.md) toe. Alleen voor HTTPS bouwt de GitHub-workflow een tweede bin met lokale test-CA. Bij lokaal gebruik geef je die bin en fixture mee via `--lab-firmware` en `--https-fixture`. [GitHub-profielen](scenarios.md#firmwareproeven-op-github)
+Dit geeft webbelasting en geheugen, softwareherstart, Ethernet met lokale NTP en Ethernet-naar-Wi-Fi. Elke proef begint met een eigen flashkopie. Lokaal kun je ook `modbus`, `energie` en `alles` kiezen. Het profiel `uitgebreid` voegt [HTTPS, Power House, lowflowherstel en stooklijn](ubuntu-scenarios.md) toe. Alleen voor HTTPS bouwt de GitHub-workflow een tweede bin met lokale test-CA. Bij lokaal gebruik geef je die bin en fixture mee via `--lab-firmware` en `--https-fixture`. [GitHub-profielen](scenarios.md#firmwareproeven-op-github)
 
 #### OpenTherm-uitval en herstel op Ubuntu
 
@@ -124,7 +110,7 @@ python3 -m scripts.native_spi.server
 2. Klik op **Kies een factory-bin** of sleep de bin in het vak. Controleer de bestandsnaam en open **Technische details** als je de SHA-256 wilt controleren.
 3. Kies **Aanvoer simuleren**, bijvoorbeeld `30 °C`. Dit is de temperatuur die de virtuele PT1000 aan de firmware aanbiedt. De werkbank accepteert `0–100 °C`.
 4. Kies een **Netwerkproef** uit de tabel hieronder. Gebruik voor Wi-Fi en Ethernet **90 seconden** als eerste proef en voor terugval **3 minuten**.
-5. Klik op **Laden en testen**. De eerste keer bouwt de runner op de Mac de hostuitbreiding en het buitenunitmodel. Bij een volgende proef hergebruikt hij de gecontroleerde build zolang de modelbroncode, runtime en toolchain overeenkomen.
+5. Klik op **Laden en testen**. De eerste keer bouwt de runner de buitenunit- en randapparaatmodellen. Bij een volgende proef hergebruikt hij de gecontroleerde build zolang de modelbroncode, runtime en toolchain overeenkomen.
 6. Volg **Controles**. Zodra de web-app via de actieve route antwoordt, kun je tijdens de proef **Open de web-app** gebruiken. Laat de netwerkinstellingen tijdens een automatische proef staan om het resultaat reproduceerbaar te houden.
 7. Wacht op **Proef geslaagd** of **Proef niet geslaagd**. **Controles geslaagd · simulator actief** is een tussenstand. Na het einde sluit de firmwarewebpoort en vind je de uitkomst onder **Bekijk het testrapport**.
 
@@ -146,6 +132,7 @@ Bij een schone flash kan het installatieportaal ook over Ethernet verschijnen. D
 | `http://127.0.0.1:19460/` | OpenQuatt web-app via virtuele Wi-Fi |
 | `http://127.0.0.1:19461/` | OpenQuatt web-app via virtueel Ethernet |
 | `127.0.0.1:19462` | UART1 voor de twee virtuele Modbus-buitenunits |
+| `127.0.0.1:19463` | Co-simulatie van de virtuele randapparatuur |
 
 Gebruik in de browser `127.0.0.1`. Het IP-adres dat de firmware meldt, hoort bij het virtuele netwerk binnen de emulator. De lokale poort geeft de browser toegang tot die gast. Na een wisseling van Ethernet naar Wi-Fi opent **Open de web-app** de andere lokale poort. Een al geopend tabblad blijft op zijn oorspronkelijke adres.
 
@@ -166,10 +153,10 @@ python3 -m scripts.native_spi.run --firmware "$oq_firmware" \
   --network failover --seconds 180 --temperature 30 --name q-duo-failover
 ```
 
-- `--seconds` bepaalt de meetduur in seconden op de host. Voor een volledige proef zijn de bovenstaande tijden een bruikbaar begin. De eerste build van de hostuitbreiding gebeurt vóór die meetduur.
+- `--seconds` bepaalt de meetduur in seconden op de host. Voor een volledige proef zijn de bovenstaande tijden een bruikbaar begin. De eerste build van de randapparaatmodellen gebeurt vóór die meetduur.
 - `--temperature` stelt de PT1000-fixture in. Gebruik een punt bij decimalen, bijvoorbeeld `30.5`.
 - `--name` is het herkenbare voorvoegsel van de rapportmap. Gebruik letters, cijfers, underscores of koppeltekens en begin met een letter of cijfer.
-- `--port-base 19600` geeft Wi-Fi poort `19600`, Ethernet zo nodig `19601` en UART1 `19602`. Reserveer bij `mqtt-reconnect`, `energy-boundary` en `restart` ook `19603`. OTA en `mqtt-reconnect --ha-api` gebruiken bovendien `19604`.
+- `--port-base 19600` geeft Wi-Fi poort `19600`, Ethernet zo nodig `19601`, UART1 `19602` en co-simulatie `19603`. Reserveer bij `mqtt-reconnect`, `energy-boundary` en `restart` ook `19604`. OTA en `mqtt-reconnect --ha-api` gebruiken bovendien `19605`.
 
 Voor [MQTT-herverbinding](scenarios.md#mqtt-herverbinding-onder-webbelasting) en de [uur- en daggrens van de energiehistorie](scenarios.md#uur--en-daggrens-van-de-energiehistorie) kiest de CLI de lokale broker of klok. Beide proeven gebruiken Ethernet, een gewone Q Duo-factory-bin en een eigen flashkopie.
 
@@ -195,7 +182,7 @@ python3 -m scripts.native_spi.run --firmware "/pad/naar/tweede-q-duo.factory.bin
   --network wifi --port-base 19604 --name rooktest-b
 ```
 
-Open per terminal het `report.json` in de map die de eigen CLI als `run` meldt. De werkbank ondersteunt één actieve proef op haar vaste testpoorten `19460–19462`. Met `python3 -m scripts.native_spi.server --port 19455` wijzig je de poort van het bedienpaneel.
+Open per terminal het `report.json` in de map die de eigen CLI als `run` meldt. De werkbank ondersteunt één actieve proef op haar vaste testpoorten `19460–19463`. Met `python3 -m scripts.native_spi.server --port 19455` wijzig je de poort van het bedienpaneel.
 
 Draai de baseline en kandidaat voor een geheugenvergelijking achter elkaar op dezelfde host, met dezelfde backend. Houd andere emulatorruns buiten het meetvenster om de hostbelasting vergelijkbaar te houden.
 
@@ -316,20 +303,20 @@ De samenvatting toont de spreiding tussen de meetparen. Een gedeeld baselinerapp
 
 ## 5. Het resultaat lezen
 
-Open het rapport via de werkbank of zoek `report.json` in de door de CLI gemelde map onder `.tmp/native-spi/runs/`. De status `PASS_NATIVE_EXTENSION` hoort bij een volledig geslaagde proef. Bij `NOT_QUALIFIED` geven `failure_reasons` en `qualification` aan welke controles ontbreken of faalden. Bij `STOPPED` is de proef voortijdig gestopt.
+Open het rapport via de werkbank of zoek `report.json` in de door de CLI gemelde map onder `.tmp/native-spi/runs/`. De status `PASS_COSIM` hoort bij een volledig geslaagde proef. Bij `NOT_QUALIFIED` geven `failure_reasons` en `qualification` aan welke controles ontbreken of faalden. Bij `STOPPED` is de proef voortijdig gestopt.
 
 | Controle | Waar je op let in `report.json` |
 | --- | --- |
 | Firmwareboot | `setup_complete` is `true`. `panics` en `errors` zijn leeg. |
 | Web-app | `web_checks` telt geslaagde controles. `web_assets_verified` betreft de webbundels. De laatste geslaagde webcontrole moet binnen tien seconden van het einde liggen. |
-| PT1000 | Bij een vaste fixture wijkt `pt1000_value_c` minder dan 0,15 °C af van `fixture_temperature_c`. Voor een dynamische native fixture staat het bewijs onder `pt1000_dynamic`. |
+| PT1000 | Bij een vaste fixture wijkt `pt1000_value_c` minder dan 0,15 °C af van `fixture_temperature_c`. Voor een dynamische fixture staat het bewijs onder `pt1000_dynamic`. |
 | Beide buitenunits | `peer.recent` bevat geslaagde Modbus-registeruitlezingen voor unit `1` en `2`. Controleer ook `modbus_timing_warnings` en de CRC- en fouttellers onder `peer`. |
 | Ethernet | `network.ethernet_checks`, `network.ethernet_ip` en `network.wire` tonen geslaagde webcontroles, het gastadres, DHCP-bevestigingen en frameverkeer. |
 | Terugval | `network.ethernet_http_lost` bevestigt verlies van HTTP over Ethernet. `wifi_recovery_event_s` is het tijdstip van de herstelmelding van de firmware. `network.wifi_recovery_checks` telt de succesvolle Wi-Fi-controles na het lostrekken van de virtuele kabel. |
 | Emulatorrevisie | `emulator_checkout` en `emulator_checkout_at_end` tonen Git-commit en de status van de werkboom. Controleer bij lokale wijzigingen ook de bronhashes in `sources` en `native_build`. |
 | Herhaalbaarheid | `input.sha256` identificeert de firmware. `input_hash_unchanged` en `flash_file_unchanged` bevestigen de ongewijzigde bestanden. `native_build` bevat de toolchain en libslirp-versie. |
 
-Bij een dynamische native fixture vergelijkt de runner de directe webmeting
+Bij een dynamische fixture vergelijkt de runner de directe webmeting
 met de temperatuur van het MAX31865-monster op de gastklok. De tolerantie
 blijft 0,15 °C. Het laatste webantwoord moet bij een recent monster passen.
 Minstens één geldige meting moet ook afwijken van de starttemperatuur.
@@ -338,15 +325,15 @@ monster. Bij afkeur staat de reden onder `pt1000_dynamic.reason`.
 
 Voor de hersteltijd trek je `network.cable_cut_s` af van `network.wifi_restored_s`. Beide tijden lopen vanaf het begin van dezelfde proef. Vergelijk twee firmwarebuilds met dezelfde netwerkproef, temperatuur, duur en emulatorversie. Leg de twee firmware-SHA's en de afzonderlijke rapporten naast elkaar.
 
-`serial.log` bevat de seriële firmwaremeldingen. Gebruik dat bestand voor bootfouten, driverfouten of timeouts rond het gemeten tijdstip. `mmio.jsonl` bevat gebeurtenissen van het native model, waaronder SPI/DMA-fouten en Ethernet-tellers. `live.json` bevat de laatst opgeslagen werkbankstatus. Deel bij een afwijking de relevante passages en de instellingen van de proef. Controleer logs en rapporten eerst op lokale paden en firmwaregegevens.
+`serial.log` bevat de seriële firmwaremeldingen. Gebruik dat bestand voor bootfouten, driverfouten of timeouts rond het gemeten tijdstip. `mmio.jsonl` bevat de tellers van het lokale Ethernet-model en zijn testdiensten. `live.json` bevat de laatst opgeslagen werkbankstatus. Deel bij een afwijking de relevante passages en de instellingen van de proef. Controleer logs en rapporten eerst op lokale paden en firmwaregegevens.
 
 ## 6. Problemen oplossen
 
 | Symptoom | Controle of herstel |
 | --- | --- |
 | De werkbank laadt niet | Controleer of de Terminal-opdracht draait, of je in de emulatorcheckout staat en of het adres begint met `http://127.0.0.1:`. Als het bedienpaneel op `19450` bezet is, start de werkbank met `python3 -m scripts.native_spi.server --port 19455` en open `http://127.0.0.1:19455/`. |
-| De runner meldt een bezette testpoort | Controleer of een andere proef nog draait. Stop die via haar eigen werkbank of geef je CLI-proef een vrij bereik met `--port-base`. Je kunt luisterende processen bekijken met `lsof -nP -iTCP:19460-19462 -sTCP:LISTEN`. |
-| `Unsupported emulator binary` of `esp-emu.original` ontbreekt | Controleer het pad en de SHA-256 van het uitgepakte uitvoerbare bestand. Zet de exacte arm64-release terug op het beschreven pad. |
+| De runner meldt een bezette testpoort | Controleer of een andere proef nog draait. Stop die via haar eigen werkbank of geef je CLI-proef een vrij bereik met `--port-base`. Je kunt luisterende processen bekijken met `lsof -nP -iTCP:19460-19463 -sTCP:LISTEN`. |
+| `esp-emu.cosim` ontbreekt of de checksum wijkt af | Voer `python3 -m scripts.native_spi.cosim_build` uit vanuit de gebruikte checkout. |
 | Compilatie stopt met een SDK- of slirp-fout | Controleer `xcrun --find clang++`, `xcrun --sdk macosx --show-sdk-path` en `pkg-config --modversion slirp` in hetzelfde Terminal-venster. Bij een fout in de buildcache meldt de runner dat expliciet. Als er geen proeven draaien, kun je de getroffen map onder `.tmp/native-spi/runtime/builds/` apart bewaren en de runner opnieuw laten bouwen. |
 | De werkbank weigert de bin | Kies de samengevoegde factory-bin voor Q Duo. Download het bestand opnieuw als de checksum of de lengte afwijkt. |
 | Boot is groen en de web-app blijft uit | Geef de firmware tijd om haar installatieportaal en netwerkdetectie te doorlopen. Controleer daarna `failure_reasons` en `serial.log`. Kijk bij Ethernet ook of de firmware een Ethernet-adres meldt. |

@@ -11,14 +11,12 @@ import io
 import json
 import math
 import os
-import platform
 from pathlib import Path
 import re
 import shutil
 import signal
 import socket
 import subprocess
-import struct
 import threading
 import time
 import urllib.error
@@ -28,7 +26,6 @@ import uuid
 
 from . import model
 from .atomic import atomic_json
-from .build import ensure, verify_original
 from .cosim import CosimPeer
 from .cosim_opentherm import OpenTherm
 from .scenario_load import ScenarioLoad, regulation_windows
@@ -63,9 +60,9 @@ from .pump_postflow import PostflowFleet, PumpPostflow
 from .odu_profile_recovery import OduProfileRecovery, ProfilePeer
 from .provenance import emulator_checkout, firmware_source
 
-SCENARIOS = {"compatibility": 90, "dynamics": 420, "lowflow": 780, "pr-memory": 240,
-             "heating-curve": 2400, "odu-response": 2100, "odu-transients": 2100,
-             "https": 420, "https-reject": 240, "power-house": 2700,
+SCENARIOS = {"compatibility": 90, "dynamics": 420, "lowflow": 1100, "pr-memory": 240,
+             "heating-curve": 3000, "odu-response": 2100, "odu-transients": 2100,
+             "https": 420, "https-reject": 240, "power-house": 3300,
              "defrost-assist": 1800, "ott-setpoint": 210, "restart": 340,
              "source-loss": 950, "odu-link-loss": 820, "dew-guard": 1100,
              "mqtt-reconnect": 420, "energy-boundary": 900,
@@ -171,7 +168,7 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         baseline_firmware_sha256=None, without_overlap=False, https_fixture=None, power_house_climate=None,
         assist_case=None, handover_variant=None, restart_case=None, ota_image=None, ota_python=None,
         memory_export=None, export_min_rows=None, export_probe=False, export_seed=False, dew_case=None,
-        energy_case=None, backend="native", ntp_epoch=None,
+        energy_case=None, backend="cosim", ntp_epoch=None,
         firmware_revision=None, firmware_config=None, ha_api=False):
     source = firmware_source(firmware_revision, firmware_config)
     if ha_api and scenario != "mqtt-reconnect":
@@ -180,18 +177,13 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         from .ha_mqtt_probe import HaMqttReconnect, api_dependencies
 
         api_dependencies()
-    if ntp_epoch is not None and (backend != "cosim" or scenario != "compatibility" or network != "ethernet"
+    if ntp_epoch is not None and (scenario != "compatibility" or network != "ethernet"
                                   or type(ntp_epoch) is not int or not 1700000000 <= ntp_epoch <= 2085976695
                                   or measure_memory or memory_reference is not None):
         raise ValueError("De lokale NTP-klok vereist een Q Duo-rooktest met co-simulatie op Ethernet en een geldige UTC-epoch")
-    if backend not in ("native", "cosim"):
-        raise ValueError("Ongeldige emulatorbackend")
-    if backend == "cosim" and (mode != "device" or (network != "wifi" and scenario not in ("compatibility", "https", "https-reject", "power-house", "heating-curve", "lowflow", "dynamics"))
-                               or scenario not in ("compatibility", "pr-memory", "restart", "https", "https-reject", "power-house", "heating-curve", "lowflow", "dynamics")
-                               or memory_export is not None
-                               or (scenario == "restart" and restart_case != "software")):
-        raise ValueError("Co-simulatie ondersteunt de Q Duo-rooktest, pr-memory, softwareherstart, HTTPS en de regelproeven met OpenTherm")
-    if scenario in ("mqtt-reconnect", "energy-boundary", "odu-profile-recovery") and (network != "ethernet" or mode != "device"):
+    if backend != "cosim" or mode != "device":
+        raise ValueError("Gebruik --backend cosim en --mode device")
+    if scenario in ("mqtt-reconnect", "energy-boundary", "odu-profile-recovery") and network != "ethernet":
         raise ValueError("Deze proef vereist de lokale Ethernet-fixture in device-modus")
     if scenario == "mqtt-reconnect":
         if memory_reference is not None:
@@ -217,7 +209,7 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         raise ValueError("Exportopties vereisen --memory-export")
     if scenario == "restart":
         restart_case = restart_case or "hard"
-        if restart_case not in RESTART_CASES or (backend == "native" and network != "ethernet"):
+        if restart_case not in RESTART_CASES or (restart_case != "software" and network != "ethernet"):
             raise ValueError("restart vereist een bekende herstartvariant en Ethernet")
         if restart_case == "ota":
             if ota_image is None or not ota_image.is_file() or ota_python is None or not ota_python.is_file():
@@ -236,7 +228,7 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
     if power_house_climate is not None and (scenario != "power-house" or power_house_climate not in CLIMATES):
         raise ValueError("--power-house-climate requires power-house and a known climate profile")
     if scenario.startswith("https"):
-        if mode != "device" or network != "ethernet" or https_fixture is None or memory_reference is not None:
+        if network != "ethernet" or https_fixture is None or memory_reference is not None:
             raise ValueError("HTTPS requires device mode, Ethernet, --https-fixture and no memory baseline")
         if not (https_fixture / "fixture.json").is_file():
             raise ValueError("HTTPS fixture manifest missing")
@@ -248,7 +240,7 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         raise ValueError("--memory-max-drop-bytes vereist een referentie en een geheel getal van nul of hoger")
     pr_memory = scenario == "pr-memory"
     if pr_memory:
-        if mode != "device" or network != "wifi" or seconds < 230:
+        if network != "wifi" or seconds < 230:
             raise ValueError("pr-memory vereist device, Wi-Fi en minstens 230 hostseconden")
         if (memory_reference is None) != (baseline_firmware_sha256 is None):
             raise ValueError("pr-memory vereist bij een referentie ook --memory-baseline-firmware-sha256")
@@ -269,60 +261,58 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         raise ValueError("Temperature must be 0..100 Celsius")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
         raise ValueError("Invalid local run name")
-    if network not in MODES or (network != "wifi" and mode != "device"):
-        raise ValueError("Ethernet requires the native device mode")
+    if network not in MODES:
+        raise ValueError("Ongeldige netwerkmodus")
     if scenario not in SCENARIOS:
         raise ValueError("Invalid test scenario")
-    if scenario in DYNAMIC_SCENARIOS and (mode != "device" or network == "failover"):
-        raise ValueError("Dynamic scenarios require device mode on a stable Wi-Fi or Ethernet route")
-    if measure_memory and (mode != "device" or network == "failover" or scenario not in ("compatibility", "lowflow", "pr-memory", "https", "https-reject", "mqtt-reconnect", "power-house", "heating-curve")):
+    if scenario in DYNAMIC_SCENARIOS and network == "failover":
+        raise ValueError("Dynamic scenarios require a stable Wi-Fi or Ethernet route")
+    if measure_memory and (network == "failover" or scenario not in ("compatibility", "lowflow", "pr-memory", "https", "https-reject", "mqtt-reconnect", "power-house", "heating-curve")):
         raise ValueError("Memory recording is unsupported for this scenario or network route")
     if not 1024 <= base <= 65533:
         raise ValueError("Port base must be between 1024 and 65533")
 
-    if backend == "cosim" and scenario in ("power-house", "heating-curve", "lowflow", "https"):
+    if scenario in ("power-house", "heating-curve", "lowflow", "https"):
         measure_memory = True
     info = factory_info(firmware)
-    ports = {"http": base}
-    if not uses_cosim_modbus(backend, scenario):
+    ports = {"http": base, "cosim": base + 3}
+    if not uses_cosim_modbus(scenario):
         ports["uart1"] = base + 2
-    if backend == "cosim":
-        ports["cosim"] = base + 3
     if network != "wifi":
         ports["ethernet"] = base + 1
     ota_identity = ota_info(ota_image, info) if ota_image is not None else None
     if restart_case or energy_case:
-        ports["control"] = base + (4 if backend == "cosim" else 3)
+        ports["control"] = base + 4
     if scenario == "mqtt-reconnect":
-        ports["mqtt"] = base + 3
+        ports["mqtt"] = base + 4
     if ha_api:
-        ports["ha_api"] = base + 4
+        ports["ha_api"] = base + 5
     if ota_identity:
-        ports["ota"] = base + 4
+        ports["ota"] = base + 5
     if max(ports.values()) > 65535:
         raise ValueError("Poortreeks overschrijdt 65535")
     if source:
         info["firmware_source"] = source
     with reserve_ports(ports):
-        return run_owned(firmware, info, seconds, mode, ports, name, temperature, network, scenario, measure_memory,
+        return run_owned(firmware, info, seconds, ports, name, temperature, network, scenario, measure_memory,
                          memory_reference, memory_max_drop_bytes, baseline_firmware_sha256, without_overlap,
                          https_fixture=https_fixture, power_house_climate=power_house_climate,
                          assist_case=assist_case, handover_variant=handover_variant, restart_case=restart_case,
                          ota_image=ota_image, ota_identity=ota_identity, ota_python=ota_python,
                          memory_export=memory_export, export_min_rows=export_min_rows, export_probe=export_probe,
-                         export_seed=export_seed, dew_case=dew_case, energy_case=energy_case, backend=backend, ntp_epoch=ntp_epoch,
+                         export_seed=export_seed, dew_case=dew_case, energy_case=energy_case, ntp_epoch=ntp_epoch,
                          mqtt_type=HaMqttReconnect if ha_api else MqttReconnect)
 
 
-def uses_cosim_modbus(backend, scenario):
-    return backend == "cosim" and scenario in ("power-house", "heating-curve")
+def uses_cosim_modbus(scenario):
+    return scenario in ("power-house", "heating-curve")
 
 
-def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, scenario, measure_memory,
+def run_owned(firmware, info, seconds, ports, name, temperature, network, scenario, measure_memory,
               memory_reference, memory_max_drop_bytes, baseline_firmware_sha256, without_overlap, https_fixture=None, power_house_climate=None,
               assist_case=None, handover_variant=None, restart_case=None, ota_image=None,
               ota_identity=None, ota_python=None, memory_export=None, export_min_rows=None,
-              export_probe=False, export_seed=False, dew_case=None, energy_case=None, backend="native", ntp_epoch=None,
+              export_probe=False, export_seed=False, dew_case=None, energy_case=None, ntp_epoch=None,
               mqtt_type=MqttReconnect):
     checkout = emulator_checkout(ROOT)
     out = LAB / "runs" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
@@ -334,31 +324,20 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
     cable = out / "w5500-cable"
     probe = NetworkProbe(network, ports, cable)
 
-    use_cosim = backend == "cosim"
-    cosim_modbus = uses_cosim_modbus(backend, scenario)
-    if use_cosim:
-        executable, odu_library, native_build = ensure_cosim()
-        extension = None
-    else:
-        executable, extension, native_build = ensure()
-        odu_library = executable.with_name("odu.dylib")
-    if mode == "baseline":
-        executable = LAB / "runtime/esp-emu.original"
-        verify_original(executable)
-        extension = None
+    cosim_modbus = uses_cosim_modbus(scenario)
+    executable, odu_library, native_build = ensure_cosim()
     python_sources = {p.name: p.read_bytes() for p in Path(__file__).parent.glob("*.py")}
     report = {
-        "schema": 2, "input": info, "mode": mode, "scenario": scenario, "fixture_temperature_c": temperature,
+        "schema": 2, "input": info, "mode": "device", "backend": "cosim", "scenario": scenario,
+        "fixture_temperature_c": temperature,
         "duration_s": seconds, "status": "RUNNING", "firmware_elf_used": False,
         "debugger_used": False, "firmware_modified": False, "ports": ports,
         "http": [], "errors": [], "panics": [], "modbus_timing_warnings": [], "setup_complete": False,
         "sources": {name: hashlib.sha256(data).hexdigest() for name,data in python_sources.items()},
-        "native_build": native_build, "extension_sha256": sha(extension) if extension else None,
+        "native_build": native_build, "extension_sha256": None,
         "executable_sha256": sha(executable), "odu_library_sha256": sha(odu_library), "network": probe.result,
     }
     report["emulator_checkout"] = checkout
-    if use_cosim:
-        report["backend"] = backend
     if ntp_epoch is not None:
         report["ntp_fixture"] = {"epoch": ntp_epoch}
     if cosim_modbus or scenario == "odu-link-loss":
@@ -371,9 +350,9 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
         source_root.mkdir()
         for name, data in python_sources.items():
             (source_root / name).write_bytes(data)
-        # ensure() compiled these captured native bytes into this exact cache.
+        # The model builder compiled these captured bytes into this exact cache.
         for name, expected in native_build["source_sha256"].items():
-            source = (odu_library.parent if use_cosim else executable.parent) / name
+            source = odu_library.parent / name
             if sha(source) != expected:
                 raise ValueError("Compiled native source snapshot changed")
             target = source_root / "native" / name
@@ -394,39 +373,19 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
     ]
     if not cosim_modbus:
         command.extend(("--uart1-tcp", f"127.0.0.1:{ports['uart1']}"))
-    if use_cosim:
-        command.extend(("--cosim-tcp", f"127.0.0.1:{ports['cosim']}"))
+    command.extend(("--cosim-tcp", f"127.0.0.1:{ports['cosim']}"))
     if restart_case or energy_case:
         command.extend(("--control-tcp", f"127.0.0.1:{ports['control']}", "--save-state"))
     atomic_json(out / "command.json", command)
     env = dict(os.environ, RUST_LOG="warn", ESP_EMU_DISABLE_AUTOUPDATES="1")
-    for key in ("OQ_NATIVE_GUEST_CLOCK", "OQ_NATIVE_OT_CONTROL", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD",
-                "OQ_NATIVE_SPI_TRACE", "OQ_NATIVE_SPI_MODE", "OQ_W5500_PORT", "OQ_W5500_CABLE",
-                "OQ_LOCAL_TLS_PORT", "OQ_LOCAL_EPOCH", "OQ_LOCAL_MQTT_PORT", "OQ_NATIVE_RTD_CONTROL",
-                "OQ_NATIVE_API_PORT",
-                "OQ_NATIVE_OTB_DISCONNECTED", "OQ_NATIVE_OTB_WATER_CONTROL",
-                "OQ_NATIVE_OTT_ROOM", "OQ_NATIVE_OTT_SETPOINT", "OQ_NATIVE_OTA_PORT"):
+    for key in ("DYLD_INSERT_LIBRARIES", "LD_PRELOAD"):
         env.pop(key, None)
     trace = out / "mmio.jsonl"
-    if extension:
-        env.update(DYLD_INSERT_LIBRARIES=str(extension), OQ_NATIVE_SPI_TRACE=str(trace),
-                   OQ_NATIVE_SPI_MODE=mode, OQ_NATIVE_RTD_C=str(temperature))
-    if network != "wifi":
-        env.update(OQ_W5500_PORT=str(ports["ethernet"]), OQ_W5500_CABLE=str(cable))
-
-    if ota_identity:
-        env["OQ_NATIVE_OTA_PORT"] = str(ports["ota"])
 
     cosim = None
-    clock_path = out / "guest-clock.bin"
-    if mode == "device" and not use_cosim:
-        clock_path.write_bytes(bytes(8))
-        env["OQ_NATIVE_GUEST_CLOCK"] = str(clock_path)
 
     def guest_clock():
-        if cosim:
-            return cosim.clock_ms
-        return struct.unpack("<Q", clock_path.read_bytes())[0] // 1000
+        return cosim.clock_ms if cosim else 0
 
     tls = https = None
     if https_fixture:
@@ -444,7 +403,7 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
 
     rebooting = bool(restart_case or energy_case)
     peer_type = ProfilePeer if scenario == "odu-profile-recovery" else RtuPeer
-    peer = peer_type(fleet, odu_clock if rebooting else guest_clock if mode == "device" else None)
+    peer = peer_type(fleet, odu_clock if rebooting else guest_clock)
     dynamics = mqtt = None
     if scenario in DYNAMIC_SCENARIOS:
         thermostat = out / "thermostat-heat"
@@ -453,10 +412,6 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             dynamics = PowerHouse(thermostat, fleet, power_house_climate or "mild")
         elif scenario == "defrost-assist":
             dynamics = DefrostAssist(thermostat, fleet, assist_case, handover_variant or "demand-drop")
-            env.update(OQ_NATIVE_RTD_CONTROL=str(dynamics.rtd),
-                       OQ_NATIVE_OTB_WATER_CONTROL=str(dynamics.boiler_water))
-            if assist_case != "ot":
-                env["OQ_NATIVE_OTB_DISCONNECTED"] = "1"
         elif scenario == "dew-guard":
             dynamics = DewGuard(thermostat, fleet, dew_case or "rise")
         elif scenario == "odu-link-loss":
@@ -467,22 +422,16 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             broker = LocalBroker(ports["mqtt"], guest_clock)
             api_options = {}
             if "ha_api" in ports:
-                env["OQ_NATIVE_API_PORT"] = str(ports["ha_api"])
                 api_options["api_port"] = ports["ha_api"]
             dynamics = mqtt = mqtt_type(thermostat, fleet, broker, ports["ethernet"], guest_clock, **api_options)
-            env["OQ_LOCAL_MQTT_PORT"] = str(ports["mqtt"])
         elif energy_case:
             dynamics = EnergyBoundary(thermostat, fleet, energy_case, ports["control"], guest_clock)
-            env["OQ_LOCAL_EPOCH"] = str(dynamics.result["epoch"])
         elif restart_case:
             dynamics = Restart(thermostat, fleet, restart_case, ports, guest_clock,
                                ota_image, ota_identity, ota_python)
         else:
             dynamics = scenario_type(thermostat, fleet)
-        if scenario == "ott-setpoint":
-            env.update(OQ_NATIVE_OTT_SETPOINT=str(dynamics.setpoint), OQ_NATIVE_OTT_ROOM=str(dynamics.room))
         dynamics.set_heat(False)
-        env["OQ_NATIVE_OT_CONTROL"] = str(thermostat)
         report["dynamics"] = dynamics.result
     peer.configure_faults(delay_ms=0)
     process = reader = None
@@ -495,7 +444,7 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
                          lambda: _cancel_requested or stop.is_set(), without_overlap, export)
                if scenario == "pr-memory" else None)
     scenario_load = (ScenarioLoad(probe.port, guest_clock, deadline)
-                     if use_cosim and measure_memory and scenario in ("power-house", "heating-curve", "lowflow") else None)
+                     if measure_memory and scenario in ("power-house", "heating-curve", "lowflow") else None)
     background = []
     pr_end_ms = PR_WINDOWS["after"][1] + SAMPLE_SLACK_MS
     openers = {
@@ -740,19 +689,31 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             mqtt.start(started, deadline, lambda: _cancel_requested or stop.is_set())
         if https_fixture:
             tls = TlsFixture(https_fixture, guest_clock)
-            env.update(OQ_LOCAL_TLS_PORT=str(tls.port), OQ_LOCAL_EPOCH=str(tls.epoch))
             https = HttpsScenario(tls, guest_clock, ports["ethernet"], deadline, scenario == "https-reject")
             report["https"] = https.result
-        if use_cosim:
-            ethernet = (ports["ethernet"], cable, trace, tls.epoch if tls else ntp_epoch or 0) if network != "wifi" else None
-            ot = OpenTherm(thermostat) if dynamics and not restart_case else None
-            cosim = CosimPeer(odu_library, temperature, ethernet=ethernet, opentherm=ot,
-                              tls_port=tls.port if tls else 0, modbus=peer if cosim_modbus else None)
+        epoch = ntp_epoch or 0
+        if tls:
+            epoch = tls.epoch
+        elif energy_case:
+            epoch = dynamics.result["epoch"]
+        ethernet = (ports["ethernet"], cable, trace, epoch) if network != "wifi" else None
+        ot = None
+        if dynamics and (not restart_case or restart_case == "running"):
+            ot = OpenTherm(thermostat, setpoint=dynamics.setpoint if scenario == "ott-setpoint" else None,
+                           room=dynamics.room if scenario == "ott-setpoint" else None,
+                           boiler_water=dynamics.boiler_water if scenario == "defrost-assist" else None,
+                           boiler_connected=scenario != "defrost-assist" or assist_case == "ot")
+        cosim = CosimPeer(odu_library, temperature, ethernet=ethernet, opentherm=ot,
+                          tls_port=tls.port if tls else 0, mqtt_port=ports.get("mqtt", 0),
+                          ota_port=ports.get("ota", 0), api_port=ports.get("ha_api", 0),
+                          modbus=peer if cosim_modbus else None,
+                          rtd_control=dynamics.rtd if scenario == "defrost-assist" else None,
+                          monitor_relay=scenario == "defrost-assist")
         process = subprocess.Popen(
             command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, errors="replace",
         )
-        if extension and mode == "device" and env.get("OQ_NATIVE_RTD_CONTROL"):
+        if scenario == "defrost-assist":
             pt1000_reads = []
             report["pt1000_verified"] = False
         report["pid"] = process.pid
@@ -760,12 +721,11 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
         reader = threading.Thread(target=consume, name="firmware-serial", daemon=True)
         reader.start()
         atomic_json(LAB / "latest-run.json", {"run": str(out), "pid": process.pid})
-        print(json.dumps({"run": str(out), "pid": process.pid, "mode": mode}), flush=True)
-        other_listeners = {"mqtt", "ethernet"} if use_cosim else {"mqtt"}
+        print(json.dumps({"run": str(out), "pid": process.pid, "mode": "device"}), flush=True)
+        other_listeners = {"mqtt", "ethernet", "ota", "ha_api"}
         wait_for_owned_listeners(process, {kind: port for kind, port in ports.items() if kind not in other_listeners})
         if not _cancel_requested:
-            if cosim:
-                cosim.start(ports["cosim"])
+            cosim.start(ports["cosim"])
             if not cosim_modbus:
                 peer.start(ports["uart1"])
         next_http = next_live = 0
@@ -840,7 +800,7 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             report["pr_memory"] = {
                 "run_id": out.name, "plan": pr_load.schedule, "workload": workload,
                 "reset_path": "new_emulator_process_from_factory_copy",
-                "hardware_profile": f"esp32s3-8M-psram-q-duo-{backend}",
+                "hardware_profile": "esp32s3-8M-psram-q-duo-cosim",
             }
         if scenario_load:
             workload_end_ms = guest_clock()
@@ -892,11 +852,10 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             try:
                 report["model"] = fleet.snapshot()
                 report["odu_uptime_ms"] = fleet.now_ms
-                if mode == "device":
-                    report["guest_uptime_ms"] = guest_clock()
-                    last_progress = peer.clock_last_progress_at
-                    if last_progress is not None:
-                        report["clock_last_progress_age_s"] = max(0.0, workload_ended - last_progress)
+                report["guest_uptime_ms"] = guest_clock()
+                last_progress = peer.clock_last_progress_at
+                if last_progress is not None:
+                    report["clock_last_progress_age_s"] = max(0.0, workload_ended - last_progress)
             except Exception as exc:
                 error("outside-unit snapshot", exc)
             try:
@@ -931,19 +890,12 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
 
         report["model_errors"] = []
         ot_events = []
-        pt1000_samples = []
         try:
             if trace.is_file():
                 with trace.open() as capture:
                     for line in capture:
                         event = json.loads(line)
-                        if event["kind"] == "model-error":
-                            report["model_errors"].append(event)
-                        elif event["kind"] == "opentherm":
-                            ot_events.append(event)
-                        elif event["kind"] == "pt1000-sample" and pt1000_reads is not None:
-                            pt1000_samples.append(event)
-                        elif event["kind"] == "ethernet":
+                        if event["kind"] == "ethernet":
                             probe.result["wire"] = event
                         elif event["kind"] == "local-services":
                             report["local_services"] = event
@@ -952,7 +904,7 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
 
         if pt1000_reads is not None:
             report["pt1000_dynamic"] = dynamic_qualification(
-                temperature, pt1000_reads, pt1000_samples, report.get("guest_uptime_ms", 0))
+                temperature, pt1000_reads, cosim.rtd_samples, report.get("guest_uptime_ms", 0))
             report["pt1000_verified"] = report["pt1000_dynamic"]["verified"]
 
         if cosim and cosim.opentherm is not None:
@@ -962,7 +914,10 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             dynamics.result["wire"] = wire_evidence(ot_events)
             if hasattr(dynamics, "finalize"):
                 try:
-                    dynamics.finalize(report)
+                    if scenario == "defrost-assist":
+                        dynamics.finalize(relay=cosim.relay_edges, ot_events=ot_events)
+                    else:
+                        dynamics.finalize(report)
                 except Exception as exc:
                     error("scenario evidence", exc)
                     dynamics.result["checks"] = {"evidence_complete": False}
@@ -988,7 +943,7 @@ def run_owned(firmware, info, seconds, mode, ports, name, temperature, network, 
             )
             report["qualification"], report["failure_reasons"] = qualify(report)
         accepted = all(report["qualification"].values())
-        pass_status = "PASS_COSIM" if use_cosim else "PASS_NATIVE_EXTENSION"
+        pass_status = "PASS_COSIM"
         report["status"] = pass_status if accepted else "NOT_QUALIFIED"
         if report.get("cancelled"):
             report["status"] = "STOPPED"
@@ -1023,10 +978,8 @@ if __name__ == "__main__":
     parser.add_argument("--firmware-config", help="Pad van de buildconfiguratie in de firmware-repo")
     parser.add_argument("--ha-api", action="store_true", help="Voeg bij mqtt-reconnect een echte versleutelde ESPHome API-client toe")
     parser.add_argument("--seconds", type=int)
-    parser.add_argument("--mode", choices=("baseline", "trace", "device"))
-    parser.add_argument("--backend", choices=("native", "cosim"),
-                        default="cosim" if platform.system() == "Linux" else "native",
-                        help="Linux gebruikt standaard cosim, macOS de native uitbreiding")
+    parser.add_argument("--mode", choices=("device",))
+    parser.add_argument("--backend", choices=("cosim",), default="cosim")
     parser.add_argument("--port-base", type=int, default=19460)
     parser.add_argument("--name", default="factory")
     parser.add_argument("--temperature", type=float)

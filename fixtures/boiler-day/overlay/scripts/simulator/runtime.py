@@ -365,14 +365,9 @@ class Session:
                 "diagnostics_interval_ms": 1000, "scenario_min_samples": 3, "clock": "guest", "backend": "esp-emu",
                 "lab_profile": self.profile.name, "rmt_loopbacks": self.profile.loopbacks, "ot_peer": self.profile.peer,
                 "ot_peer_source_sha256": source_fingerprint(ROOT) if self.profile.peer else None}
-            self.emulator_sha256 = hashlib.sha256(BINARY.read_bytes()).hexdigest() if BINARY.is_file() else None
+            self.emulator_sha256 = emulator.verify_emulator(BINARY)
             for port in (self.http_port, self.uart_port):
                 emulator.free_port(port)
-            if not BINARY.is_file() or not (self.build / "firmware.factory.bin").is_file():
-                raise RuntimeError("Simulatorfirmware of emulator ontbreekt. Voer lokaal uit: python3 scripts/simulator/lab.py build --install")
-            version = subprocess.run([str(BINARY), "--version"], capture_output=True, text=True, check=True).stdout.strip()
-            if not re.search(rf"\bv?{re.escape(emulator.VERSION)}\b", version):
-                raise RuntimeError("Emulatorversie komt niet overeen met de vastgepinde versie")
             if self.fleet:
                 self.fleet.close()
             self.fleet = OduFleet()

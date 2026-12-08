@@ -15,8 +15,8 @@ import tarfile
 import tempfile
 import urllib.request
 
-from .build import LAB, ROOT, SOURCES, digest
-
+ROOT = Path(__file__).resolve().parents[2]
+LAB = ROOT / ".tmp/native-spi"
 VERSION = "1.5.0"
 RUNTIME = LAB / "runtime" / "esp-emu.cosim"
 ASSETS = {
@@ -33,9 +33,17 @@ ASSETS = {
         "df21a9b43c4edc3b3f802bcddca3394e1a303370c0b767361141b63dd96a14d9",
     ),
 }
-MODEL_SOURCES = tuple(name for name in SOURCES if name.startswith(("native/", "vendor/odu/"))) + (
+MODEL_SOURCES = (
+    "native/odu_bridge.cpp", "native/odu_bridge.h",
+    "vendor/odu/quatt_odu_simulator_model.h", "vendor/odu/quatt_odu_communication_watchdog.h",
+    "vendor/odu/quatt_odu_heating_limits.h", "vendor/odu/quatt_odu_performance.generated.h",
+    "vendor/odu/quatt_odu_profiles.generated.h", "vendor/odu/quatt_odu_registers.generated.h",
     "device_model.h", "w5500.h", "ethernet_lan.h", "local_services.h", "native/cosim_devices.cpp",
 )
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def platform_asset():

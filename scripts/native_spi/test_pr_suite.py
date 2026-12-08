@@ -14,16 +14,15 @@ class PrSuiteTest(unittest.TestCase):
     def test_selects_all_contracts_without_repeating_the_base_run(self):
         self.assertEqual(select_cases("basis", "cosim"), (BASE,))
         self.assertEqual(select_cases("herstart", "cosim"), (BASE, "herstart"))
-        all_cases = select_cases("alles", "native")
-        self.assertEqual(all_cases, (BASE, "herstart", "modbus", "energie-uur", "energie-dag", "power-house", "lowflow"))
-        with self.assertRaisesRegex(ValueError, "macOS"):
-            select_cases("modbus", "cosim")
+        all_cases = select_cases("alles", "cosim")
+        self.assertEqual(all_cases, (BASE, "herstart", "power-house", "lowflow", "modbus", "energie-uur", "energie-dag"))
+        self.assertEqual(select_cases("modbus,energie", "cosim"), (BASE, "modbus", "energie-uur", "energie-dag"))
 
     def test_ubuntu_suite_runs_each_portable_case_once(self):
         network = ("ethernet-ntp", "ethernet-failover")
         self.assertEqual(select_cases("netwerk", "cosim"), (BASE, *network))
         self.assertEqual(select_cases("uitgebreid", "cosim"), HOSTED_CASES)
-        with self.assertRaisesRegex(ValueError, "cosim"):
+        with self.assertRaisesRegex(ValueError, "Onbekende backend"):
             select_cases("netwerk", "native")
 
     def test_failed_baseline_never_produces_a_comparison(self):
