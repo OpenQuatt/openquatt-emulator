@@ -17,20 +17,20 @@ import urllib.request
 
 from .build import LAB, ROOT, SOURCES, digest
 
-VERSION = "1.2.0"
+VERSION = "1.5.0"
 RUNTIME = LAB / "runtime" / "esp-emu.cosim"
 ASSETS = {
     ("Darwin", "arm64"): (
-        "aarch64-apple-darwin", "2406dbec04bcb8ee207e512cbb98a8c5478c9dad94ee18f1b3b14c384ab5eb6f",
-        "920a8f68bf024251dc62b4b164b96f093f6349d8acf40402c211666f5d5a0544",
+        "aarch64-apple-darwin", "92be71a6952934ce0c44dd96754fe94b30156b3e7212edd185ad48de076f3336",
+        "5a25d1ea80d1e4809c498f915ab4f7feecd5813d4c91c4e96b7749c64393c99a",
     ),
     ("Linux", "x86_64"): (
-        "x86_64-unknown-linux-gnu", "560236344fd69dc8d74bc862c79aea01f7a69ac626ae3f54b1b0946bbce078c1",
-        "fe6b910f921772eed06969b57db02903c5f404a2f2a11dee116a857d4cdc3a2f",
+        "x86_64-unknown-linux-gnu", "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9",
+        "2f6b2318ee13fad308262f486f3e4f27fb3eaae92acedc7ae04e824c6d9c6417",
     ),
     ("Linux", "aarch64"): (
-        "aarch64-unknown-linux-gnu", "5481a2840c6b521d57709d1f7cad03fbcfe9dbedafda28d7d2635d2cbbedabd5",
-        "44b7eeda6c28b5a09d171a4fd99ac84749acea0732836bc5b49574c8aefc84ee",
+        "aarch64-unknown-linux-gnu", "db3547cd824963a517a372cd646b63e4182110102934b5a02072af57de9cf48f",
+        "df21a9b43c4edc3b3f802bcddca3394e1a303370c0b767361141b63dd96a14d9",
     ),
 }
 MODEL_SOURCES = tuple(name for name in SOURCES if name.startswith(("native/", "vendor/odu/"))) + (

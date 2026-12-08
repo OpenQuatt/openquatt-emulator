@@ -1,6 +1,6 @@
 # HTTPS en regeling op Ubuntu
 
-De draagbare backend gebruikt esp-emu 1.2.0 en de lokale netwerk- en
+De draagbare backend gebruikt esp-emu 1.5.0 en de lokale netwerk- en
 buitenunitmodellen. De proeven draaien de Q Duo-factory-bin rechtstreeks.
 De rapporten bevatten de firmwarehash, fixturebronnen, virtuele klok,
 Modbus-opdrachten en de controles per fase.
