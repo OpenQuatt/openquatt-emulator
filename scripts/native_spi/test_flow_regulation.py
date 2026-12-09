@@ -1,11 +1,14 @@
 import json
 import unittest
+from unittest.mock import Mock
 
-from .flow_regulation import read_flow_setpoint, stable_sample, stable_window, takeover_commands
+from .flow_regulation import (FlowRegulation, PHASE_TIMEOUT_S, WEATHER_REFRESH_MS,
+                              read_flow_setpoint, sample_issues, stable_sample, stable_window, takeover_commands)
 
 
 def sample(ms, flow=800, pwm=400):
     return {"guest_ms": ms, "observed_from_ms": ms - 1000, "control_mode": "Flow Setpoint", "setpoint": 800,
+            "flow_mode": "AUTO", "outside_temperature_c": 8,
             "firmware": {"heat": True, "ott_valid": True, "lowflow_fault": False, "frequency_hz": [23, 0],
                          "flow_lph": flow, "odu_flow_lph": [flow, flow]},
             "hydraulics": {"hydraulic_profile": "duo-v1.5-reference", "hydraulic_factor": 1.0,
@@ -53,6 +56,52 @@ class FlowRegulationTests(unittest.TestCase):
         row = sample(12000)
         row["hydraulics"]["pump_running"][1] = False
         self.assertFalse(stable_sample(row, 800, "Flow Setpoint"))
+
+    def test_rejects_frost_and_reports_reason(self):
+        row = sample(12000)
+        row["flow_mode"] = "CM98"
+        row["outside_temperature_c"] = None
+        self.assertEqual(sample_issues(row, 800, "Flow Setpoint"),
+                         ["active flow mode", "outside temperature"])
+
+    def test_weather_reposts_identical_temperature_on_guest_clock(self):
+        fleet = Mock(now_ms=0)
+        scenario = FlowRegulation(None, fleet)
+        get = Mock(return_value=b"")
+        self.assertTrue(scenario.refresh_weather(get))
+        get.assert_called_once_with("/number/api_input_outside_temperature/set?value=8.0",
+                                    timeout=2, method="POST")
+        fleet.now_ms = WEATHER_REFRESH_MS - 1
+        self.assertTrue(scenario.refresh_weather(get))
+        self.assertEqual(get.call_count, 1)
+        fleet.now_ms += 1
+        self.assertTrue(scenario.refresh_weather(get))
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(scenario.result["weather_heartbeats"], [0, WEATHER_REFRESH_MS])
+
+    def test_deadline_reports_failed_phase_and_pending_settings(self):
+        fleet = Mock(now_ms=0)
+        scenario = FlowRegulation(None, fleet)
+        scenario.start_stage("setpoint_800")
+        scenario.last_issues = ["physical flow"]
+        fleet.now_ms = PHASE_TIMEOUT_S["setpoint_800"] * 1000
+        with self.assertRaisesRegex(RuntimeError, "setpoint_800: phase deadline exceeded"):
+            scenario.check_deadline()
+        self.assertEqual(scenario.result["failure"]["unmet"], ["physical flow"])
+        self.assertEqual(scenario.result["failure"]["phase"], "setpoint_800")
+
+    def test_setpoint_direction_is_independent_of_takeover(self):
+        scenario = FlowRegulation(None, Mock(now_ms=0))
+        for name, target, pwm in (("setpoint_600", 600, 538), ("setpoint_800", 800, 400),
+                                  ("setpoint_1000", 1000, 262)):
+            rows = [sample(i * 12000, flow=target, pwm=pwm) for i in range(6)]
+            for row in rows:
+                row["setpoint"] = target
+                row["hydraulics"]["target_flow_lph"] = target
+            scenario.result["phases"][name] = {"hold": rows, "median_ipwm": pwm, "start_ms": 0}
+        scenario.finalize({})
+        self.assertTrue(scenario.result["checks"]["inverse_pwm_response"])
+        self.assertFalse(scenario.result["checks"]["takeover_800"])
 
     def test_takeover_checks_both_accepted_wire_commands(self):
         def write(unit, pwm, at_ms=5000, dropped=False):

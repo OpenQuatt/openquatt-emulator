@@ -50,7 +50,23 @@ unmodified firmware at 600, 800 and 1000 L/h, checks manual iPWM 500 and
 AUTO takeover back to 800 L/h, and records the actual Modbus R2015
 commands, selected and ODU flow, fixture flow, and PI gains. Each phase
 requires an uninterrupted 60-second settled window (±25 L/h, spread ≤30
-L/h), with both pumps and inverse PWM response demonstrated. The same
-suite separately runs the existing lowflow/defrost/restart scenario on the
-calibrated profile. The ordinary basis and extended test selections are
-unchanged. These are synthetic closed-loop tests, not field validation.
+L/h), with both pumps, actual firmware Flow Mode, fresh outside
+temperature and inverse PWM response demonstrated. The API outside
+temperature (8 °C) is explicitly refreshed every 60 guest seconds; the
+firmware's normal 1800 s source timeout remains enabled. Each automatic
+phase has a 540 s guest-time limit and the manual phase 180 s, with a
+wall-time watchdog (+60 s). Unexpected frost circulation or latched
+lowflow ends the nominal test immediately with a diagnostic. Completed
+phases and progress are logged to Actions and the final summary. The
+overall host limit is 2700 s, not a required test duration.
+
+Use the separate profile `flowverlies` (label `hil:flowverlies`) for
+the calibrated lowflow/defrost/restart scenario, or request both profiles
+together. A PI failure no longer requires re-running the lowflow scenario.
+The ordinary basis and extended selections are unchanged.
+
+Before building the real firmware for `flowregeling`, CI compiles and
+runs the candidate OpenQuatt `oq_flow_control_logic.h` against the same
+portable hydraulic model using simulated 10 s steps. This quick host
+preflight does not replace the real Modbus/OpenTherm HIL run, nor validate
+field pump dynamics. No PI gains or production timers are changed.

@@ -70,7 +70,9 @@ class WorkflowPlanTest(unittest.TestCase):
 
     def test_calibrated_flow_profile_is_isolated(self):
         self.assertEqual(event_selection({"pull_request": {"labels": [{"name": "hil:flowregeling"}]}}), "flowregeling")
-        self.assertEqual(selected_cases("flowregeling", "cosim"), ("flow-regulation", "calibrated-lowflow"))
+        self.assertEqual(selected_cases("flowregeling", "cosim"), ("flow-regulation",))
+        self.assertEqual(selected_cases("flowverlies", "cosim"), ("calibrated-lowflow",))
+        self.assertEqual(selected_cases("flowregeling,flowverlies", "cosim"), ("flow-regulation", "calibrated-lowflow"))
         self.assertEqual(workflow_plan("flowregeling", "x64", "a" * 40)["lab"], "false")
         self.assertNotIn("flow-regulation", selected_cases("basis", "cosim"))
 

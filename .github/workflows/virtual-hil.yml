@@ -1,5 +1,5 @@
 name: Virtual HIL
-run-name: ${{ github.event.action == 'labeled' && !contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:uitgebreid"]'), github.event.label.name) && 'Virtuele HIL · Geen proef aangevraagd' || 'Virtual HIL' }}
+run-name: ${{ github.event.action == 'labeled' && !contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:flowverlies","hil:uitgebreid"]'), github.event.label.name) && 'Virtuele HIL · Geen proef aangevraagd' || 'Virtual HIL' }}
 
 on:
   pull_request:
@@ -21,7 +21,7 @@ on:
         description: Aanvullende firmwareproeven
         type: choice
         default: basis
-        options: [basis, herstart, netwerk, https, regeling, stooklijn, regeling-kern, flowregeling, uitgebreid]
+        options: [basis, herstart, netwerk, https, regeling, stooklijn, regeling-kern, flowregeling, flowverlies, uitgebreid]
       profiles:
         description: Meerdere profielen, kommagescheiden. Overschrijft profile.
         type: string
@@ -53,12 +53,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: virtual-hil-${{ github.ref }}-${{ inputs.profiles || inputs.profile || 'basis' }}-${{ inputs.openquatt_ref }}-${{ inputs.baseline_ref }}-${{ inputs.architecture || 'x64' }}-${{ github.event.action == 'labeled' && !contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:uitgebreid"]'), github.event.label.name) && github.run_id || 'tests' }}
+  group: virtual-hil-${{ github.ref }}-${{ inputs.profiles || inputs.profile || 'basis' }}-${{ inputs.openquatt_ref }}-${{ inputs.baseline_ref }}-${{ inputs.architecture || 'x64' }}-${{ github.event.action == 'labeled' && !contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:flowverlies","hil:uitgebreid"]'), github.event.label.name) && github.run_id || 'tests' }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   plan:
-    if: ${{ github.event.action != 'labeled' || contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:uitgebreid"]'), github.event.label.name) }}
+    if: ${{ github.event.action != 'labeled' || contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:flowverlies","hil:uitgebreid"]'), github.event.label.name) }}
     name: Proeven en firmwareversies kiezen
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -105,9 +105,16 @@ jobs:
           fi
           export BASELINE_SHA
           python3 -B -m scripts.native_spi.pr_plan
+      - name: Fast closed-loop PI check with the candidate firmware source
+        if: ${{ contains(format(',{0},', steps.selection.outputs.profiles), ',flowregeling,') }}
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            -I plan-candidate/openquatt/includes/control \
+            scripts/native_spi/test_flow_pi_host.cpp -o "$RUNNER_TEMP/test_flow_pi_host"
+          "$RUNNER_TEMP/test_flow_pi_host"
 
   emulator-checks:
-    if: ${{ github.event.action != 'labeled' || contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:uitgebreid"]'), github.event.label.name) }}
+    if: ${{ github.event.action != 'labeled' || contains(fromJSON('["hil:basis","hil:herstart","hil:netwerk","hil:https","hil:regeling","hil:stooklijn","hil:regeling-kern","hil:flowregeling","hil:flowverlies","hil:uitgebreid"]'), github.event.label.name) }}
     name: Emulator controleren
     runs-on: ubuntu-24.04
     timeout-minutes: 8

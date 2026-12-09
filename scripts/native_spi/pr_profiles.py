@@ -22,8 +22,8 @@ CASES = {
 NETWORK_CASES = ("ethernet-ntp", "ethernet-failover")
 LAB_CASES = frozenset({"https"})
 COSIM_SECONDS = {"power-house": 3300, "lowflow": 1100, "stooklijn": 3000, "https": 420,
-                 "flow-regulation": 3000, "calibrated-lowflow": 1100}
-COSIM_PROFILES = ("basis", "herstart", "netwerk", "https", "regeling", "stooklijn", "regeling-kern", "flowregeling", "uitgebreid")
+                 "flow-regulation": 2700, "calibrated-lowflow": 1100}
+COSIM_PROFILES = ("basis", "herstart", "netwerk", "https", "regeling", "stooklijn", "regeling-kern", "flowregeling", "flowverlies", "uitgebreid")
 HOSTED_CASES = (BASE, "herstart", *NETWORK_CASES, "https", "power-house", "lowflow", "stooklijn")
 PROFILES = {
     "basis": (BASE,),
@@ -34,7 +34,8 @@ PROFILES = {
     "https": (BASE, "https"),
     "stooklijn": (BASE, "stooklijn"),
     "regeling-kern": ("power-house", "stooklijn"),
-    "flowregeling": ("flow-regulation", "calibrated-lowflow"),
+    "flowregeling": ("flow-regulation",),
+    "flowverlies": ("calibrated-lowflow",),
     "alles": (BASE, "herstart", "modbus", "energie-uur", "energie-dag", "power-house", "lowflow"),
     "netwerk": (BASE, *NETWORK_CASES),
     "uitgebreid": HOSTED_CASES,
@@ -43,7 +44,8 @@ PROFILE_LABELS = {"basis": "rooktest en geheugen", "herstart": "softwareherstart
                   "netwerk": "Ethernet en Wi-Fi-terugval", "https": "HTTPS en herstel",
                   "regeling": "Power House en lowflowherstel", "stooklijn": "stooklijn",
                   "regeling-kern": "Power House en stooklijn",
-                  "flowregeling": "Duo v1.5 flowregeling en flowverlies",
+                  "flowregeling": "Duo v1.5 PI-flowregeling en PWM-overname",
+                  "flowverlies": "Duo v1.5 flowverlies en herstel",
                   "uitgebreid": "alle reguliere Ubuntu-proeven"}
 HIL_LABELS = {"hil:" + name: name for name in COSIM_PROFILES}
 

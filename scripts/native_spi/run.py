@@ -67,7 +67,7 @@ SCENARIOS = {"compatibility": 90, "dynamics": 420, "lowflow": 1100, "pr-memory":
              "defrost-assist": 1800, "ott-setpoint": 210, "restart": 340,
              "source-loss": 950, "odu-link-loss": 820, "dew-guard": 1100,
              "mqtt-reconnect": 420, "energy-boundary": 900,
-             "cm98-fixed-pump": 300, "odu-profile-recovery": 1050, "pump-postflow": 900, "flow-regulation": 3000}
+             "cm98-fixed-pump": 300, "odu-profile-recovery": 1050, "pump-postflow": 900, "flow-regulation": 2700}
 DYNAMIC_SCENARIOS = {"dynamics": Dynamics, "lowflow": Lowflow, "heating-curve": HeatingCurve,
                      "odu-response": OduResponse, "odu-transients": OduTransients, "power-house": PowerHouse,
                      "defrost-assist": DefrostAssist, "ott-setpoint": ThermostatSetpoint, "restart": Restart,
@@ -765,6 +765,8 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
                         probe_end = guest_clock()
                         if probe_start < PR_WINDOWS["after"][1] and probe_end >= PR_WINDOWS["before"][0]:
                             background.append([probe_start, probe_end])
+            if scenario == "flow-regulation":
+                dynamics.check_deadline()
             if scenario in FUNCTIONAL_COMPLETION:
                 if dynamics.result["stage"] == "complete":
                     if functional_complete_since is None:
