@@ -68,6 +68,14 @@ class WorkflowPlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "geheugenreferentie"):
             workflow_plan(selection, "x64", "a" * 40, "b" * 40)
 
+    def test_calibrated_flow_profile_is_isolated(self):
+        self.assertEqual(event_selection({"pull_request": {"labels": [{"name": "hil:flowregeling"}]}}), "flowregeling")
+        self.assertEqual(selected_cases("flowregeling", "cosim"), ("flow-regulation",))
+        self.assertEqual(selected_cases("flowverlies", "cosim"), ("calibrated-lowflow",))
+        self.assertEqual(selected_cases("flowregeling,flowverlies", "cosim"), ("flow-regulation", "calibrated-lowflow"))
+        self.assertEqual(workflow_plan("flowregeling", "x64", "a" * 40)["lab"], "false")
+        self.assertNotIn("flow-regulation", selected_cases("basis", "cosim"))
+
     def test_local_or_invalid_profiles_never_generate_hosted_jobs(self):
         for selection in ("", "basis,", "alles", "energie", "modbus", "basis,modbus",
                           "basis,uitgebreid", "unknown", "https;echo bad"):

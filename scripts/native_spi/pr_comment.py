@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 import zipfile
 import zlib
 
-from .pr_profiles import CASES, PROFILES, selected_cases, selected_profiles
+from .pr_profiles import CASES, COSIM_PROFILES, PROFILES, selected_cases, selected_profiles
 
 WORKFLOW = ".github/workflows/virtual-hil.yml"
 SKIPPED_TITLE = "Virtuele HIL · Geen proef aangevraagd"
@@ -164,7 +164,7 @@ def parse_result(payload, expected_profile):
     elif schema == 2:
         profiles = result.get("profiles")
         if (expected_profile != "suite" or not isinstance(profiles, list) or not profiles
-                or len(profiles) > 7 or any(not isinstance(p, str) for p in profiles)
+                or len(profiles) > len(COSIM_PROFILES) - 1 or any(not isinstance(p, str) for p in profiles)
                 or tuple(profiles) != selected_profiles(",".join(profiles))):
             raise ValueError("Ongeldige geselecteerde profielen")
         allowed = set(selected_cases(",".join(profiles), "cosim")) | {"geheugen-baseline"}

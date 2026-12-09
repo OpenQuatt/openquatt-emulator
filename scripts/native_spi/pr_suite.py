@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import uuid
 
 from .cosim_build import LAB
@@ -29,8 +30,10 @@ def request_stop(_signum, _frame):
     stop_requested = True
 
 
-def wait_for_case(process):
+def wait_for_case(process, progress=None):
     while not stop_requested:
+        if progress:
+            progress()
         try:
             return process.wait(timeout=0.25)
         except subprocess.TimeoutExpired:
@@ -61,13 +64,33 @@ def run_case(key, firmware, backend, port_base, folder, extra=()):
     folder.mkdir(parents=True)
     log = folder / "runner.log"
     print(f"{title} wordt uitgevoerd", flush=True)
+    progress_offset = 0
+    next_progress = 0.0
+
+    def progress(force=False):
+        nonlocal progress_offset, next_progress
+        now = time.monotonic()
+        if not force and now < next_progress:
+            return
+        next_progress = now + 5.0
+        with log.open("r", encoding="utf-8", errors="replace") as stream:
+            stream.seek(progress_offset)
+            while line := stream.readline():
+                if not line.endswith("\n"):
+                    break
+                progress_offset = stream.tell()
+                if line.startswith("FLOW_HIL "):
+                    print(line.rstrip(), flush=True)
+
     with log.open("w") as stream:
         with subprocess.Popen([
             sys.executable, "-B", "-m", "scripts.native_spi.run", "--firmware", str(firmware),
             "--backend", backend, "--network", network, "--scenario", scenario, "--port-base", str(port_base),
             "--name", name, *options, *extra,
         ], stdout=stream, stderr=subprocess.STDOUT, start_new_session=True) as process:
-            exit_code = wait_for_case(process)
+            exit_code = wait_for_case(process, progress) if key == "flow-regulation" else wait_for_case(process)
+    if key == "flow-regulation":
+        progress(force=True)
     matches = list((LAB / "runs").glob(f"{name}-*"))
     if len(matches) == 1:
         for artifact in ("report.json", "live.json", "serial.log", "pr-memory.md"):
@@ -181,6 +204,19 @@ def run_suite(profile, firmware, backend, port_base, output, baseline=None, *, l
             for phase, values in phases.items():
                 metrics = " | ".join(str(values.get(metric, "Geen meting")) for metric in METRICS)
                 lines.append(f"| {phase} | {metrics} |")
+    if flow := results.get("flow-regulation"):
+        dynamics = flow["report"].get("dynamics", {})
+        lines += ["", "### Gemeten PI-flowregeling", "",
+                  "| Fase | Gemiddelde flow (L/h) | Min–max (L/h) | Mediaan iPWM | Faseduur (s) |",
+                  "| --- | ---: | ---: | ---: | ---: |"]
+        for name, phase in dynamics.get("phases", {}).items():
+            if "end_ms" not in phase:
+                lines.append(f"| {name} | Niet voltooid | — | — | — |")
+                continue
+            lines.append(f"| {name} | {phase['mean_flow_lph']:.1f} | {phase['min_flow_lph']:.1f}–{phase['max_flow_lph']:.1f} | "
+                         f"{phase['median_ipwm']:g} | {(phase['end_ms'] - phase['start_ms']) / 1000:.1f} |")
+        if dynamics.get("violation"):
+            lines += ["", f"**Stopreden:** {dynamics['violation']}"]
     memory_report = output / BASE / "pr-memory.md"
     if memory_report.is_file():
         lines += ["", memory_report.read_text().rstrip()]

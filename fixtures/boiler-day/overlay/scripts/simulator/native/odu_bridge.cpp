@@ -8,6 +8,7 @@
 #include <new>
 
 #include "../vendor/odu/quatt_odu_simulator_model.h"
+#include "quatt_hydraulic_model.h"
 
 namespace {
 
@@ -22,7 +23,7 @@ bool valid_profile(int profile) { return profile >= 0 && profile <= 4; }
 bool valid_flag(int value) { return value == 0 || value == 1; }
 Bridge* get(void* handle) { return static_cast<Bridge*>(handle); }
 
-bool advance(Bridge& bridge, uint32_t now_ms) {
+bool advance(Bridge& bridge, uint32_t now_ms, const odu::hydraulics::Sample* shared = nullptr) {
   const uint32_t elapsed = now_ms - bridge.now_ms;
   // RFC-1982-style half-range ordering distinguishes a forward uint32 wrap
   // from a backward clock. The supplied clock is firmware time, never wall time.
@@ -32,7 +33,9 @@ bool advance(Bridge& bridge, uint32_t now_ms) {
     const uint32_t step = std::min(remaining, 100U);
     bridge.now_ms += step;
     bridge.model.advance_communication_watchdog(bridge.now_ms);
-    bridge.model.update(static_cast<float>(step) / 1000.0f);
+    const float dt_s = static_cast<float>(step) / 1000.0f;
+    if (shared) odu::hydraulics::update_model(bridge.model, dt_s, *shared);
+    else bridge.model.update(dt_s);
     auto& state = bridge.model.mutable_state();
     if ((state.force_no_flow || bridge.model.settings().flow_offset_lph == 0.0f) && state.flow_lph < 0.05f) {
       state.flow_lph = 0.0f;
@@ -213,6 +216,30 @@ int oq_odu_link_series(void* upstream, void* downstream) noexcept {
   target.flow_switch = source.flow_switch;
   target.pump_timer_s = source.pump_timer_s;
   return 1;
+}
+
+float oq_odu_hydraulic_target(void* first, void* second, float factor, int blocked) noexcept {
+  if (!first || !second || first == second || !std::isfinite(factor) ||
+      factor < 0.0f || factor > 1.5f || !valid_flag(blocked)) return -1.0f;
+  const auto& a = get(first)->model;
+  const auto& b = get(second)->model;
+  return odu::hydraulics::target_flow(
+      {a.enabled() && a.state().pump_request, a.state().pump_ipwm},
+      {b.enabled() && b.state().pump_request, b.state().pump_ipwm}, factor, blocked != 0);
+}
+
+int oq_odu_advance_hydraulics(void* first, void* second, uint32_t now_ms, float factor, int blocked) noexcept {
+  const float target = oq_odu_hydraulic_target(first, second, factor, blocked);
+  if (target < 0.0f || get(first)->now_ms != get(second)->now_ms ||
+      now_ms - get(first)->now_ms > 100U) return 0;
+  if (!oq_odu_link_series(first, second)) return 0;
+  auto& a = *get(first);
+  auto& b = *get(second);
+  const auto& source = a.model.enabled() ? a.model.state() : b.model.state();
+  const float dt_s = static_cast<float>(now_ms - a.now_ms) / 1000.0f;
+  const auto sample = odu::hydraulics::advance({source.flow_lph, source.pump_timer_s}, target, dt_s);
+  if (!advance(a, now_ms, &sample) || !advance(b, now_ms, &sample)) return 0;
+  return oq_odu_link_series(first, second);
 }
 
 int oq_odu_snapshot(void* handle, char* buffer, size_t capacity) noexcept {
