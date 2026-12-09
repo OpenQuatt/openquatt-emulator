@@ -1,6 +1,7 @@
+import json
 import unittest
 
-from .flow_regulation import stable_sample, stable_window, takeover_commands
+from .flow_regulation import read_flow_setpoint, stable_sample, stable_window, takeover_commands
 
 
 def sample(ms, flow=800, pwm=400):
@@ -13,6 +14,29 @@ def sample(ms, flow=800, pwm=400):
 
 
 class FlowRegulationTests(unittest.TestCase):
+    def test_reads_numeric_setpoint_values_from_esp_home(self):
+        def read(raw):
+            def get(path, *, timeout):
+                self.assertEqual(path, "/number/Flow%20Setpoint")
+                return json.dumps({"value": raw})
+            return read_flow_setpoint(get)
+
+        for raw in (800, 800.0, "800", "800.0"):
+            with self.subTest(raw=raw):
+                rows = [dict(sample(i * 12000), setpoint=read(raw)) for i in range(6)]
+                self.assertTrue(stable_window(rows, 800, "Flow Setpoint"))
+
+        for raw in (True, False, None, "", "bad", "800 L/h", "nan", "inf", "-inf"):
+            with self.subTest(raw=raw):
+                self.assertIsNone(read(raw))
+        self.assertIsNone(read_flow_setpoint(lambda *args, **kwargs: None))
+
+        row = dict(sample(12000), setpoint=read("799"))
+        self.assertFalse(stable_sample(row, 800, "Flow Setpoint"))
+        row["setpoint"] = read("800")
+        row["firmware"]["flow_lph"] = "800"
+        self.assertFalse(stable_sample(row, 800, "Flow Setpoint"))
+
     def test_requires_full_stable_window(self):
         rows = [sample(i * 12000) for i in range(6)]
         self.assertTrue(stable_window(rows, 800, "Flow Setpoint"))

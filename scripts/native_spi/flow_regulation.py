@@ -1,4 +1,5 @@
 """Measure the stock Duo firmware's PI controller against the calibrated plant."""
+from math import isfinite
 from statistics import median, mean
 
 from .dynamics import Dynamics, near, value
@@ -15,6 +16,18 @@ PHASES = (
     ("manual_500", 655, "Manual PWM"),
     ("takeover_800", 800, "Flow Setpoint"),
 )
+
+
+def read_flow_setpoint(get):
+    # ESPHome may serialize a number entity's value as text.
+    raw = value(get, "number", "Flow Setpoint")
+    if type(raw) not in (int, float, str):
+        return None
+    try:
+        setpoint = float(raw)
+    except (ValueError, OverflowError):
+        return None
+    return setpoint if isfinite(setpoint) else None
 
 
 def stable_sample(sample, target, mode):
@@ -105,7 +118,7 @@ class FlowRegulation(Dynamics):
             return
         sample = self.sample(get)
         sample["control_mode"] = value(get, "select", "Flow Control Mode")
-        sample["setpoint"] = value(get, "number", "Flow Setpoint")
+        sample["setpoint"] = read_flow_setpoint(get)
         with self.fleet.lock:
             sample["hydraulics"] = self.fleet.hydraulics()
             sample["guest_ms"] = self.fleet.now_ms
