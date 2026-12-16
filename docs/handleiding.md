@@ -30,7 +30,7 @@ cd openquatt-emulator
 
 ### Espressif-runtime klaarzetten
 
-Installeer esp-emu **1.5.0** vanuit de emulatorcheckout. De installer controleert de SHA-256 van het archief en het uitgepakte programma. [Espressif-release 1.5.0](https://github.com/espressif/esp-emulator/releases/tag/v1.5.0)
+Installeer esp-emu **1.6.0** vanuit de emulatorcheckout. De installer controleert de SHA-256 van het archief en het uitgepakte programma. [Espressif-release 1.6.0](https://github.com/espressif/esp-emulator/releases/tag/v1.6.0)
 
 ```sh
 python3 -m scripts.native_spi.cosim_build
@@ -40,7 +40,7 @@ De werkbank en CLI laden allebei `.tmp/native-spi/runtime/esp-emu.cosim`.
 
 ### Linux en Windows met WSL2
 
-De CLI draait de Q Duo-rooktest, webgeheugenproef en softwareherstart via de officiële co-simulatie van esp-emu 1.5.0. De backend voert de gewone factory-bin uit en test boot, Wi-Fi, webtoegang, PT1000 en Modbus met beide buitenunits. Hij ondersteunt Linux x64 en arm64. Dezelfde route draait op macOS arm64 met `--backend cosim`. De rooktest ondersteunt ook W5500-Ethernet en terugval naar Wi-Fi via dezelfde backend.
+De CLI draait de Q Duo-rooktest, webgeheugenproef en softwareherstart via de officiële co-simulatie van esp-emu 1.6.0. De backend voert de gewone factory-bin uit en test boot, Wi-Fi, webtoegang, PT1000 en Modbus met beide buitenunits. Hij ondersteunt Linux x64 en arm64. Dezelfde route draait op macOS arm64 met `--backend cosim`. De rooktest ondersteunt ook W5500-Ethernet en terugval naar Wi-Fi via dezelfde backend.
 
 Gebruik op Ubuntu 24.04:
 
@@ -71,7 +71,7 @@ Dit geeft webbelasting en geheugen, softwareherstart, Ethernet met lokale NTP en
 
 #### OpenTherm-uitval en herstel op Ubuntu
 
-Met esp-emu 1.5.0 test je OpenTherm met de gewone Q Duo-factory-bin. De runner
+Met esp-emu 1.6.0 test je OpenTherm met de gewone Q Duo-factory-bin. De runner
 schakelt de thermostaatontvanger in via de web-API en controleert de digitale
 uitwisseling met thermostaat en ketel, plus compressor, flow en defrost.
 
