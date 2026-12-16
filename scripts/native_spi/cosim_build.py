@@ -17,20 +17,20 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / ".tmp/native-spi"
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 RUNTIME = LAB / "runtime" / "esp-emu.cosim"
 ASSETS = {
     ("Darwin", "arm64"): (
-        "aarch64-apple-darwin", "92be71a6952934ce0c44dd96754fe94b30156b3e7212edd185ad48de076f3336",
-        "5a25d1ea80d1e4809c498f915ab4f7feecd5813d4c91c4e96b7749c64393c99a",
+        "aarch64-apple-darwin", "9d5e3af3ce4b54642f6a4a45957fcae6d0e5628513eaeb01bb72ffd9062169dc",
+        "27cb82834655e55573c24302abc8b4f8278788d3e235fb1d989377db0aaccb35",
     ),
     ("Linux", "x86_64"): (
-        "x86_64-unknown-linux-gnu", "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9",
-        "2f6b2318ee13fad308262f486f3e4f27fb3eaae92acedc7ae04e824c6d9c6417",
+        "x86_64-unknown-linux-gnu", "702c6b3e10eeca2634c4a760cb7f03997a47cbf30c58fc155c95f7b610402dec",
+        "0b09d30d9aafc6b82befbe189a1875d2de4760a3d66bb782fe52ca6575ec0dfc",
     ),
     ("Linux", "aarch64"): (
-        "aarch64-unknown-linux-gnu", "db3547cd824963a517a372cd646b63e4182110102934b5a02072af57de9cf48f",
-        "df21a9b43c4edc3b3f802bcddca3394e1a303370c0b767361141b63dd96a14d9",
+        "aarch64-unknown-linux-gnu", "c13ae18cf8733aa95242a3c232b281b597ab5bc36b80d0fdf0bdf66149217f3f",
+        "94b759bbc57e80b858bcc6992f2f2938264dd1e512899620329e6394349737f6",
     ),
 }
 MODEL_SOURCES = (

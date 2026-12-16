@@ -35,7 +35,7 @@ npm ci
 python3 -B scripts/simulator/lab.py build --lab-profile ot-boiler --install
 ```
 
-De build maakt een factory-bin en een ELF-bestand. Bij het starten verifieert de runner de bestanden en de bijbehorende bronnen, waaronder de GPIO-flowfixture en de klokheader, met het bouwmanifest. `--install` gebruikt dezelfde esp-emu 1.5.0-release als de werkbank en controleert de SHA-256 van het archief en het uitgepakte programma. De installatiestappen hebben internettoegang nodig. Tijdens de proef communiceren emulator en runner via lokale poorten.
+De build maakt een factory-bin en een ELF-bestand. Bij het starten verifieert de runner de bestanden en de bijbehorende bronnen, waaronder de GPIO-flowfixture en de klokheader, met het bouwmanifest. `--install` gebruikt voor deze dagmeting esp-emu 1.5.0 en controleert de SHA-256 van het archief en het uitgepakte programma. De installatiestappen hebben internettoegang nodig. Tijdens de proef communiceren emulator en runner via lokale poorten.
 
 De labfirmware start met een vaste datum en levert GPIO-pulsen voor 800 L/h. De virtuele ketel meldt 32 °C ketelwater en 28 °C retour. Een gesimuleerde HA-bron levert de aanvoertemperatuur. Zodra keteltransport actief is, telt deze bron 6 °C bij de HP2-uitlaat op. De fixture verkort enkele warmtepomptimers. De warmstartbeveiliging en de minimale ketel-uit-tijd van 120 seconden blijven actief.
 

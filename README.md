@@ -4,7 +4,7 @@ Lokale desktopwerkbank en CLI om een samengevoegde Q Duo-factory-bin op een virt
 
 ## Installatie en gebruik
 
-De werkbank en CLI gebruiken esp-emu 1.5.0 op Apple Silicon en Ubuntu. Voor Windows is er een WSL2-route. Het profiel `uitgebreid` test webbelasting en geheugen, softwareherstart, netwerk, HTTPS, Power House, lowflowherstel en stooklijn. Lokaal zijn er ook de profielen `modbus` en `energie`. [Installatie en profielkeuze](docs/handleiding.md)
+De werkbank en CLI gebruiken esp-emu 1.6.0 op Apple Silicon en Ubuntu. Voor Windows is er een WSL2-route. Het profiel `uitgebreid` test webbelasting en geheugen, softwareherstart, netwerk, HTTPS, Power House, lowflowherstel en stooklijn. Lokaal zijn er ook de profielen `modbus` en `energie`. [Installatie en profielkeuze](docs/handleiding.md)
 
 De handleiding behandelt installatie op macOS arm64, het kiezen van een Q Duo-factory-bin en de drie netwerkproeven. De CLI biedt ook een dynamische proef met OTT, OTB, compressor, flow en defrost. Je vindt er uitleg bij het rapport en oplossingen voor veelvoorkomende problemen. [Lees de handleiding](docs/handleiding.md)
 
