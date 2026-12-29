@@ -30,17 +30,17 @@ cd openquatt-emulator
 
 ### Espressif-runtime klaarzetten
 
-Installeer esp-emu **1.6.0** vanuit de emulatorcheckout. De installer controleert de SHA-256 van het archief en het uitgepakte programma. [Espressif-release 1.6.0](https://github.com/espressif/esp-emulator/releases/tag/v1.6.0)
+Installeer esp-emu **1.7.0** vanuit de emulatorcheckout. De installer controleert de SHA-256 van het archief en het uitgepakte programma. [Espressif-release 1.7.0](https://github.com/espressif/esp-emulator/releases/tag/v1.7.0)
 
 ```sh
 python3 -m scripts.native_spi.cosim_build
 ```
 
-De werkbank en CLI laden allebei `.tmp/native-spi/runtime/esp-emu.cosim`.
+De werkbank, CLI en GitHub Actions gebruiken dezelfde versie en SHA-256-waarden uit `scripts/native_spi/cosim_build.py`. Werk je schone lokale `main` bij met `git pull --ff-only` vanaf de officiële OpenQuatt-repo. Bij de eerste start of een afwijkende lokale kopie haalt de runner de vastgelegde versie op. Een mislukte download of hashcontrole stopt de proef. Met de juiste kopie in `.tmp/native-spi/runtime/esp-emu.cosim` kun je offline testen.
 
 ### Linux en Windows met WSL2
 
-De CLI draait de Q Duo-rooktest, webgeheugenproef en softwareherstart via de officiële co-simulatie van esp-emu 1.6.0. De backend voert de gewone factory-bin uit en test boot, Wi-Fi, webtoegang, PT1000 en Modbus met beide buitenunits. Hij ondersteunt Linux x64 en arm64. Dezelfde route draait op macOS arm64 met `--backend cosim`. De rooktest ondersteunt ook W5500-Ethernet en terugval naar Wi-Fi via dezelfde backend.
+De CLI draait de Q Duo-rooktest, webgeheugenproef en softwareherstart via de officiële co-simulatie van esp-emu 1.7.0. De backend voert de gewone factory-bin uit en test boot, Wi-Fi, webtoegang, PT1000 en Modbus met beide buitenunits. Hij ondersteunt Linux x64 en arm64. Dezelfde route draait op macOS arm64 met `--backend cosim`. De rooktest ondersteunt ook W5500-Ethernet en terugval naar Wi-Fi via dezelfde backend.
 
 Gebruik op Ubuntu 24.04:
 
@@ -71,7 +71,7 @@ Dit geeft webbelasting en geheugen, softwareherstart, Ethernet met lokale NTP en
 
 #### OpenTherm-uitval en herstel op Ubuntu
 
-Met esp-emu 1.6.0 test je OpenTherm met de gewone Q Duo-factory-bin. De runner
+Met esp-emu 1.7.0 test je OpenTherm met de gewone Q Duo-factory-bin. De runner
 schakelt de thermostaatontvanger in via de web-API en controleert de digitale
 uitwisseling met thermostaat en ketel, plus compressor, flow en defrost.
 
@@ -300,6 +300,21 @@ python3 -m scripts.native_spi.pr_memory --baseline "$oq_dev_report" \
 ```
 
 De samenvatting toont de spreiding tussen de meetparen. Een gedeeld baselinerapport telt één keer. Verschillende uitslagen vragen om verdere herhaling. Gebruik fysieke HIL wanneer het oordeel afhangt van werkelijke geheugenmarges of een fysieke power-on.
+
+### Allocaties onderzoeken met heap-tracing
+
+Gebruik de oorspronkelijke `firmware.elf` uit dezelfde build als de factory-bin. De runner vergelijkt de SHA-256 met die in de applicatiebeschrijving en controleert het bestand na afloop opnieuw.
+
+```sh
+python3 -m scripts.native_spi.run --scenario pr-memory --network wifi \
+  --firmware "$oq_pr_bin" --heap-trace --elf /pad/naar/firmware.elf --name web-allocaties
+```
+
+Je kunt beide opties ook toevoegen aan `mqtt-reconnect` en `https`. Gebruik voor HTTPS de ELF van de test-CA-build. Het lokale besturingskanaal gebruikt poortbasis +4, bij MQTT +5 en met `--ha-api` +6.
+
+De runner controleert of de tracer allocaties ziet, stuurt `heap mark` kort vóór de belasting en vraagt `heap diff` op vóór de recorderdownload. Bij `pr-memory` valt de markering rond 110 gastseconden en de uitlezing na 210 gastseconden. In `heap-trace.json` en `report.json` onder `heap_trace` staan de tijden, de nog bezette bytes en blokken sinds de markering en de door esp-emu getoonde allocatieplaatsen. Controleer `qualification.heap_trace` en de uitslag van het volledige scenario.
+
+Caches en vervangende allocaties kunnen na herstel blijven bestaan. Onderzoek of dezelfde allocatieplaats bij herhaalde acties blijft groeien. De tracer telt ook allocaties buiten de interne heap en ziet een eigen geheugenpool als één blok. Gebruik voor regressievergelijkingen afzonderlijke proeven zonder tracing. Een diagnose kan niet als baseline dienen. [Espressif over heap-tracing](https://github.com/espressif/esp-emulator/blob/v1.7.0/docs/guides/HOST-INTERFACES.md#heap-tracing)
 
 ## 5. Het resultaat lezen
 

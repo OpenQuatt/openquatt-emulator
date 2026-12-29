@@ -25,6 +25,8 @@ def settings(report):
 
 
 def runtime_fingerprint(report):
+    if "heap_trace" in report:
+        raise ValueError("Een heap-trace is alleen voor diagnose en kan niet als geheugenreferentie dienen")
     sources = ["memory.py", "model.py", "network_probe.py", "transport.py"]
     if settings(report)["scenario"] == "lowflow":
         sources.extend(("dynamics.py", "lowflow.py"))

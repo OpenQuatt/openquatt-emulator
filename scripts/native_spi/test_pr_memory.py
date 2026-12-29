@@ -59,6 +59,18 @@ def reference(value, sha="1" * 64):
 
 
 class PrMemoryEvidence(unittest.TestCase):
+    def test_heap_trace_is_diagnostic_only(self):
+        traced = report()
+        traced["heap_trace"] = {"complete": True, "retained_bytes": 724, "retained_blocks": 2}
+        result = assessment(traced)
+        self.assertEqual(result["status"], "diagnostic")
+        self.assertIn("724 B", markdown(result, traced["pr_memory"]))
+        with self.assertRaisesRegex(ValueError, "diagnose"):
+            runtime_fingerprint(traced)
+        for baseline, candidate in ((traced, report("b"*64)), (report("b"*64), traced)):
+            self.assertEqual(assessment(candidate, reference(baseline), baseline["input"]["sha256"])["status"],
+                             "uncomparable")
+
     def test_boundary_sample_belongs_to_only_the_next_phase(self):
         recording = {
             "format": "openquatt-debug-device-v1", "encoding": "device-psram-delta-json-v1",

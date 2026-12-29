@@ -28,6 +28,7 @@ Power House is de primaire regelroute van OpenQuatt. Bij wijzigingen aan de warm
 | Vaste vorstcirculatie en pompuitloop | [`cm98-fixed-pump` en `pump-postflow`](#vorstcirculatie-en-pompuitloop) | Controle op iPWM bij flowverlies en op de volgorde van compressorstop, naloop en vorstcirculatie. |
 | ODU-profielen en periodieke herstelwrites | [`odu-profile-recovery`](#odu-profielen-na-een-korte-reset) | Reset HP2 tussen polls, verifieer P276 en bodemplaatinstellingen en controleer HP1. |
 | Web, netwerk, buffers, taken of andere geheugenbeïnvloedende code | `pr-memory` met baseline en kandidaat | Vergelijkende heapmeting onder gelijktijdige web/SSE-belasting; volg de [handleiding](handleiding.md#geheugenproef-voor-een-pr). |
+| Allocaties na webbelasting, MQTT-herverbinding of HTTPS | [`--heap-trace --elf`](handleiding.md#allocaties-onderzoeken-met-heap-tracing) bij `pr-memory`, `mqtt-reconnect` of `https` | Diagnose met de ELF van dezelfde firmwarebuild. |
 | Weer-/manifestverzoeken, TLS-worker of gelijktijdige webactiviteit | `https` | Geslaagde TLS, serialisatie, verbinding afbreken en herstel met de lokale test-CA-build. |
 | Ethernetdriver of netwerkterugval | `compatibility` op Ethernet of met `--network failover` | DHCP, bereikbaarheid en herstel via Wi-Fi. |
 | Dagmeting met ketelwarmte | [Ketelproef](ketelproef.md) | Doorlopen van dezelfde dagteller in CM3/CM4; aparte labbuild vereist. |

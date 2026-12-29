@@ -149,6 +149,7 @@ class CosimPeer:
         self.socket = self.thread = None
         self.stopping = threading.Event()
         self.clock_ms = 0
+        self.resets = 0
         self.registered = False
         self.transfers = self.replies = self.clock_frames = 0
         self.last_spi_reply_ms = None
@@ -186,6 +187,7 @@ class CosimPeer:
         at = packet.get(1, 0)
         event_ms = at // 1_000_000
         if 9 in packet:  # ChipReset starts a new guest uptime.
+            self.resets += 1
             self.clock_ms = event_ms
             self.last_spi_reply_ms = None
             self.lib.oq_cosim_rtd_select(self.rtd, False)
