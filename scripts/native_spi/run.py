@@ -89,13 +89,19 @@ class ScenarioDeadline(TimeoutError):
     pass
 
 
-def probe_timeout(scenario, network, method, path, timeout, remaining):
+def is_lowflow_sensor(scenario, network, method, path):
+    return (scenario == "lowflow" and network == "ethernet" and method == "GET"
+            and path.startswith(("/sensor/", "/binary_sensor/", "/text_sensor/")))
+
+
+def read_lowflow_sensor(port, path, started, deadline, cancelled, read_body):
     # A sensor GET can queue behind /0.js on the emulated W5500. Wait for
     # that same response so the observation window includes the delay.
-    if (scenario == "lowflow" and network == "ethernet" and method == "GET"
-            and path.startswith(("/sensor/", "/binary_sensor/", "/text_sensor/"))):
-        timeout = max(timeout, ASSET_TIMEOUT_S)
-    return min(timeout, remaining)
+    limit = min(deadline, started + ASSET_TIMEOUT_S)
+    with bounded_response(port, path, limit, cancelled) as response:
+        if response.status != 200:
+            return None
+        return read_body(response, path, port, limit, started)
 
 
 def observe_with_deadline(observe, get, deadline, cancelled):
@@ -583,13 +589,18 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
         if remaining <= 0 or _cancel_requested:
             return b"" if any_status else None
         port = probe.port if port is None else port
+        if not any_status and is_lowflow_sensor(scenario, network, method, path):
+            try:
+                return read_lowflow_sensor(port, path, request_started, deadline,
+                                           lambda: _cancel_requested or stop.is_set(), read_http_body)
+            except (OSError, http.client.HTTPException):
+                return None
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}" + path, method=method, data=(b"" if data is None else data) if method == "POST" else None,
         )
         try:
             opener = status_opener if any_status else openers[port]
-            budget = probe_timeout(scenario, network, method, path, timeout, remaining)
-            with opener.open(request, timeout=budget) as response:
+            with opener.open(request, timeout=min(timeout, remaining)) as response:
                 if any_status:
                     return b""
                 return read_http_body(response, path, port, deadline, request_started)
