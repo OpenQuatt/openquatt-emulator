@@ -205,8 +205,8 @@ class Loopback(unittest.TestCase):
 
 
 class RecorderDeadline(unittest.TestCase):
-    def check_interrupted(self, headers, fragment, *, cancel=False):
-        from .run import recorder_response
+    def check_interrupted(self, headers, fragment, *, cancel=False, sensor=False):
+        from .run import read_lowflow_sensor, recorder_response
 
         finished = threading.Event()
         cancelled = threading.Event()
@@ -222,7 +222,14 @@ class RecorderDeadline(unittest.TestCase):
                         return
                     request.extend(data)
                 try:
-                    connection.sendall(headers)
+                    if sensor:
+                        connection.sendall(headers[:12])
+                        if finished.wait(0.12):
+                            return
+                        headers_tail = headers[12:]
+                    else:
+                        headers_tail = headers
+                    connection.sendall(headers_tail)
                     for _ in range(40):
                         connection.sendall(fragment)
                         sent.append(fragment)
@@ -244,8 +251,13 @@ class RecorderDeadline(unittest.TestCase):
             expected = ConnectionAbortedError if cancel else TimeoutError
             try:
                 with self.assertRaises(expected):
-                    with recorder_response(listener.getsockname()[1], deadline, cancelled.is_set) as response:
-                        response.read(1024)
+                    port = listener.getsockname()[1]
+                    if sensor:
+                        read_lowflow_sensor(port, "/sensor/a", started, deadline, cancelled.is_set,
+                                            lambda response, *_: response.read(1024))
+                    else:
+                        with recorder_response(port, deadline, cancelled.is_set) as response:
+                            response.read(1024)
                 self.assertLess(time.monotonic() - started, 1)
                 self.assertGreaterEqual(len(sent), 2)
             finally:
@@ -261,6 +273,12 @@ class RecorderDeadline(unittest.TestCase):
 
     def test_cancellation_interrupts_recorder_before_its_deadline(self):
         self.check_interrupted(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", b"1\r\nx\r\n", cancel=True)
+
+    def test_slow_sensor_headers_and_body_share_the_run_deadline(self):
+        self.check_interrupted(b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n", b"x", sensor=True)
+
+    def test_cancellation_interrupts_lowflow_sensor(self):
+        self.check_interrupted(b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n", b"x", sensor=True, cancel=True)
 
 
 class EvidenceGates(unittest.TestCase):

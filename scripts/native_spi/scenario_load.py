@@ -12,6 +12,7 @@ from .http_response import bounded_response
 
 
 SSE_IDLE_SECONDS = 4
+ASSET_TIMEOUT_S = 4
 SSE_GAP_MS = 12000
 MAX_SSE_SESSIONS = 64
 
@@ -123,7 +124,7 @@ class ScenarioLoad:
             next_ms = begin + 10000
             row = {"begin_ms": begin, "ok": False}
             try:
-                with bounded_response(self.port, "/0.js", min(self.deadline, time.monotonic() + 4),
+                with bounded_response(self.port, "/0.js", min(self.deadline, time.monotonic() + ASSET_TIMEOUT_S),
                                       self.stop.is_set) as response:
                     observation = read_web_asset(response)
                 row.update(observation)

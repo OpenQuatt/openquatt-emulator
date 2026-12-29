@@ -15,7 +15,7 @@ from .https_fixture import TlsFixture, prepare
 from .https_scenario import HttpsScenario
 from .odu_scenarios import command_intervals, OduResponse
 from .qualification import qualify
-from .run import run, observe_with_deadline
+from .run import is_lowflow_sensor, observe_with_deadline, read_lowflow_sensor, run
 
 
 def write(ms, value, unit=1, exception=False):
@@ -23,6 +23,41 @@ def write(ms, value, unit=1, exception=False):
 
 
 class Evidence(unittest.TestCase):
+    def test_lowflow_ethernet_sensor_reads_can_wait_for_web_bundle(self):
+        for path in ("/sensor/Flow%20average%20%28Selected%29", "/binary_sensor/OT%20-%20Thermostat%20CH%20Enable",
+                     "/text_sensor/Control%20Mode%20%28Label%29"):
+            with self.subTest(path=path):
+                self.assertTrue(is_lowflow_sensor("lowflow", "ethernet", "GET", path))
+                self.assertFalse(is_lowflow_sensor("lowflow", "wifi", "GET", path))
+                self.assertFalse(is_lowflow_sensor("dynamics", "ethernet", "GET", path))
+                self.assertFalse(is_lowflow_sensor("lowflow", "ethernet", "POST", path))
+        self.assertFalse(is_lowflow_sensor("lowflow", "ethernet", "GET", "/openquatt/decision-log"))
+
+    def test_lowflow_sensor_requires_200_and_uses_one_deadline(self):
+        for status, deadline, limit in ((200, 30, 14), (200, 11, 11), (503, 30, 14), (302, 30, 14)):
+            with self.subTest(status=status, deadline=deadline), patch("scripts.native_spi.run.bounded_response") as open_get:
+                response = open_get.return_value.__enter__.return_value
+                response.status = status
+                read, cancelled = Mock(return_value=b"data"), Mock()
+                result = read_lowflow_sensor(1234, "/sensor/a", 10, deadline, cancelled, read)
+                open_get.assert_called_once_with(1234, "/sensor/a", limit, cancelled)
+                if status == 200:
+                    read.assert_called_once_with(response, "/sensor/a", 1234, limit, 10)
+                    self.assertEqual(result, b"data")
+                else:
+                    read.assert_not_called()
+                    self.assertIsNone(result)
+
+    def test_lowflow_still_rejects_missing_feedback_during_defrost(self):
+        from .lowflow import Lowflow
+
+        valid = {"ott_valid": True, "heat": True, "flow_lph": 0, "lowflow_fault": False,
+                 "defrost": True, "valve": True}
+        for field in ("flow_lph", "heat", "ott_valid", "lowflow_fault"):
+            sample = {"firmware": {**valid, field: None}}
+            with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, "Ontbrekende flow"):
+                Lowflow(None, None).observe_flow(None, "wait_fault", sample, 0)
+
     def test_cooling_flip_between_web_polls_fails_every_heating_scenario(self):
         rows = [{**write(0, 2), "register":3999},write(1000,2)]
         for name in ("heating-curve", "odu-response", "odu-transients"):
