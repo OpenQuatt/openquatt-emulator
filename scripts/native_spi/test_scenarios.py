@@ -15,7 +15,7 @@ from .https_fixture import TlsFixture, prepare
 from .https_scenario import HttpsScenario
 from .odu_scenarios import command_intervals, OduResponse
 from .qualification import qualify
-from .run import run, observe_with_deadline
+from .run import run, observe_with_deadline, probe_timeout
 
 
 def write(ms, value, unit=1, exception=False):
@@ -23,6 +23,27 @@ def write(ms, value, unit=1, exception=False):
 
 
 class Evidence(unittest.TestCase):
+    def test_lowflow_ethernet_sensor_reads_can_wait_for_web_bundle(self):
+        for path in ("/sensor/Flow%20average%20%28Selected%29", "/binary_sensor/OT%20-%20Thermostat%20CH%20Enable",
+                     "/text_sensor/Control%20Mode%20%28Label%29"):
+            with self.subTest(path=path):
+                self.assertEqual(probe_timeout("lowflow", "ethernet", "GET", path, 1, 10), 4)
+                self.assertEqual(probe_timeout("lowflow", "ethernet", "GET", path, 1, 0.25), 0.25)
+                self.assertEqual(probe_timeout("lowflow", "wifi", "GET", path, 1, 10), 1)
+                self.assertEqual(probe_timeout("dynamics", "ethernet", "GET", path, 1, 10), 1)
+                self.assertEqual(probe_timeout("lowflow", "ethernet", "POST", path, 2, 10), 2)
+        self.assertEqual(probe_timeout("lowflow", "ethernet", "GET", "/openquatt/decision-log", 3, 10), 3)
+
+    def test_lowflow_still_rejects_missing_feedback_during_defrost(self):
+        from .lowflow import Lowflow
+
+        valid = {"ott_valid": True, "heat": True, "flow_lph": 0, "lowflow_fault": False,
+                 "defrost": True, "valve": True}
+        for field in ("flow_lph", "heat", "ott_valid", "lowflow_fault"):
+            sample = {"firmware": {**valid, field: None}}
+            with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, "Ontbrekende flow"):
+                Lowflow(None, None).observe_flow(None, "wait_fault", sample, 0)
+
     def test_cooling_flip_between_web_polls_fails_every_heating_scenario(self):
         rows = [{**write(0, 2), "register":3999},write(1000,2)]
         for name in ("heating-curve", "odu-response", "odu-transients"):

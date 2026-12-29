@@ -28,7 +28,7 @@ from . import model
 from .atomic import atomic_json
 from .cosim import CosimPeer
 from .cosim_opentherm import OpenTherm
-from .scenario_load import ScenarioLoad, regulation_windows
+from .scenario_load import ASSET_TIMEOUT_S, ScenarioLoad, regulation_windows
 from .cosim_build import ensure_cosim
 from .dynamics import Dynamics, wire_evidence
 from .factory import factory_info
@@ -87,6 +87,15 @@ _cancel_requested = False
 
 class ScenarioDeadline(TimeoutError):
     pass
+
+
+def probe_timeout(scenario, network, method, path, timeout, remaining):
+    # A sensor GET can queue behind /0.js on the emulated W5500. Wait for
+    # that same response so the observation window includes the delay.
+    if (scenario == "lowflow" and network == "ethernet" and method == "GET"
+            and path.startswith(("/sensor/", "/binary_sensor/", "/text_sensor/"))):
+        timeout = max(timeout, ASSET_TIMEOUT_S)
+    return min(timeout, remaining)
 
 
 def observe_with_deadline(observe, get, deadline, cancelled):
@@ -546,7 +555,7 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
             snapshot["phase"] = "testing"
         atomic_json(out / "live.json", snapshot)
 
-    def read_http_body(response, path, port, request_deadline):
+    def read_http_body(response, path, port, request_deadline, request_started):
         raw = response.read(1024 * 1024 + 1)
         if time.monotonic() >= request_deadline or _cancel_requested:
             return None
@@ -558,16 +567,19 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
                 data = compressed.read(4 * 1024 * 1024 + 1)
         if len(data) > 4 * 1024 * 1024:
             raise ValueError("Decoded HTTP size bound exceeded")
-        if time.monotonic() >= request_deadline or _cancel_requested:
+        finished = time.monotonic()
+        if finished >= request_deadline or _cancel_requested:
             return None
         report["http"].append({
             "path": path.split("?")[0], "status": response.status, "wire_bytes": len(raw),
-            "bytes": len(data), "wall_s": round(time.monotonic() - started, 3), "port": port,
+            "bytes": len(data), "wall_s": round(finished - started, 3), "port": port,
+            "duration_ms": round((finished - request_started) * 1000),
         })
         return data
 
     def get(path, timeout=2, *, port=None, method="GET", any_status=False, data=None):
-        remaining = deadline - time.monotonic()
+        request_started = time.monotonic()
+        remaining = deadline - request_started
         if remaining <= 0 or _cancel_requested:
             return b"" if any_status else None
         port = probe.port if port is None else port
@@ -576,10 +588,11 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
         )
         try:
             opener = status_opener if any_status else openers[port]
-            with opener.open(request, timeout=min(timeout, remaining)) as response:
+            budget = probe_timeout(scenario, network, method, path, timeout, remaining)
+            with opener.open(request, timeout=budget) as response:
                 if any_status:
                     return b""
-                return read_http_body(response, path, port, deadline)
+                return read_http_body(response, path, port, deadline, request_started)
         except urllib.error.HTTPError as exc:
             exc.close()
             return b"" if any_status else None
@@ -627,10 +640,12 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
         if heap:
             heap.diff(cosim)
         memory_requested = True
-        download_deadline = min(time.monotonic() + RECORDER_TIMEOUT_S, deadline - RECORDER_FINISH_MARGIN_S)
+        download_started = time.monotonic()
+        download_deadline = min(download_started + RECORDER_TIMEOUT_S, deadline - RECORDER_FINISH_MARGIN_S)
         try:
             with recorder_response(port, download_deadline, lambda: _cancel_requested or stop.is_set()) as response:
-                data = read_http_body(response, RECORDING_PATH, port, download_deadline) if response.status == 200 else None
+                data = (read_http_body(response, RECORDING_PATH, port, download_deadline, download_started)
+                        if response.status == 200 else None)
             if data:
                 summarize_recording = summarize_pr_recording if pr_load else summarize
                 report["memory"] = summarize_recording(json.loads(data), windows, guest_clock())
