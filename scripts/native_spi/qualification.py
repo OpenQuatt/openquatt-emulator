@@ -130,6 +130,9 @@ def qualify(report):
             gates["wire_history"] = (peer.get("write_history_complete") is True,
                                      "De Modbus-schrijfhistorie is onvolledig; vroege opdrachten ontbreken.")
             gates.update(lowflow_gates(dynamics, report.get("writes", [])))
+    if "heap_trace" in report:
+        gates["heap_trace"] = (report["heap_trace"].get("complete") is True,
+                               "Heap-tracing mist een geldige meting of allocatietabel.")
     if "memory" in report:
         memory = report["memory"]
         gaps = [name for name, phase in memory.get("phases", {}).items() if not phase["covered"]]

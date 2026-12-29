@@ -17,20 +17,20 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / ".tmp/native-spi"
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 RUNTIME = LAB / "runtime" / "esp-emu.cosim"
 ASSETS = {
     ("Darwin", "arm64"): (
-        "aarch64-apple-darwin", "9d5e3af3ce4b54642f6a4a45957fcae6d0e5628513eaeb01bb72ffd9062169dc",
-        "27cb82834655e55573c24302abc8b4f8278788d3e235fb1d989377db0aaccb35",
+        "aarch64-apple-darwin", "355f45c052ff3422b8a2e1a9100c1823027d1b7701415aff0b7c849eb8b55ee7",
+        "7c098961d09826f4b9871ab431bb78945471dc44663d388c36f1be3f3b62c9d6",
     ),
     ("Linux", "x86_64"): (
-        "x86_64-unknown-linux-gnu", "702c6b3e10eeca2634c4a760cb7f03997a47cbf30c58fc155c95f7b610402dec",
-        "0b09d30d9aafc6b82befbe189a1875d2de4760a3d66bb782fe52ca6575ec0dfc",
+        "x86_64-unknown-linux-gnu", "1f76d0a7857846cbbb5d2f0c2ab56bc1c3109097722e003b859b9c6b544dc95d",
+        "a79aefaed92c1944943a534736f97fd2a564ebf495db16fe4dfb9c1b150f4aba",
     ),
     ("Linux", "aarch64"): (
-        "aarch64-unknown-linux-gnu", "c13ae18cf8733aa95242a3c232b281b597ab5bc36b80d0fdf0bdf66149217f3f",
-        "94b759bbc57e80b858bcc6992f2f2938264dd1e512899620329e6394349737f6",
+        "aarch64-unknown-linux-gnu", "e03f0197ac27fb785fa96de2e7f82a508d07c50f2af243aedc1c807411b0c03a",
+        "8c207faa7e170eb364ff1417b5cf77bbdc9cd850c70077ad7b0875f07be3cffb",
     ),
 }
 MODEL_SOURCES = (
@@ -80,8 +80,10 @@ def install():
 
 def ensure_cosim():
     platform_tag, _, executable_sha = platform_asset()
-    if not RUNTIME.is_file() or digest(RUNTIME) != executable_sha:
-        raise ValueError("Installeer esp-emu voor co-simulatie met python3 -m scripts.native_spi.cosim_build")
+    try:
+        install()
+    except (OSError, tarfile.TarError, KeyError) as exc:
+        raise ValueError(f"Installatie van esp-emu {VERSION} mislukt: {exc}") from exc
     mac = platform.system() == "Darwin"
     compiler = subprocess.check_output(["xcrun", "--find", "clang++"], text=True).strip() if mac else shutil.which("c++")
     if not compiler:

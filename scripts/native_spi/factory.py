@@ -86,5 +86,6 @@ def factory_info(path):
         raise ValueError("Application descriptor missing")
     text = lambda start, end: desc[start:end].split(b"\x00")[0].decode("utf8", errors="strict")
     return {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "chip": "esp32s3",
-            "application_offset": app, "project": text(48, 80), "version": text(16, 48), "idf": text(112, 144),
+            "application_offset": app, "elf_sha256": desc[144:176].hex(),
+            "project": text(48, 80), "version": text(16, 48), "idf": text(112, 144),
             "partition_md5_verified": table_md5, "boot": boot, "application": application, "partitions": partitions}

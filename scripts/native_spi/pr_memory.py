@@ -57,6 +57,13 @@ def assessment(candidate, reference=None, expected_baseline=None, max_drop_bytes
                       reference_run_id=reference["report"].get("pr_memory", {}).get("run_id"))
     if not gates or not all(passed is True for passed in gates):
         return {**result, "status": "uncomparable", "reason": " ".join(candidate["failure_reasons"])}
+    if "heap_trace" in candidate:
+        if reference is not None:
+            return {**result, "status": "uncomparable", "reason": "Een heap-trace is geen regressiemeting."}
+        trace = candidate["heap_trace"]
+        return {**result, "status": "diagnostic",
+                "reason": f"Na de markering blijven {trace['retained_bytes']} B in {trace['retained_blocks']} blokken "
+                          "bezet. Zie heap-trace.json. Dit bewijst op zichzelf geen lek."}
     if reference is None:
         return {**result, "status": "baseline_ready", "reason": "Gekwalificeerde meting beschikbaar voor een vergelijking."}
 
@@ -125,6 +132,7 @@ def repeat_assessment(first, second):
 
 def markdown(result, trial):
     labels = {
+        "diagnostic": "Heapdiagnose",
         "baseline_ready": "Baseline beschikbaar", "measured": "Gemeten zonder gekalibreerde grens",
         "uncomparable": "Onvergelijkbaar", "repeat": "Herhalen",
         "regression_signal": "Regressiesignaal", "no_signal": "Geen signaal binnen de gekozen grens",

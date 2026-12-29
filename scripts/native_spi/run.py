@@ -32,6 +32,7 @@ from .scenario_load import ScenarioLoad, regulation_windows
 from .cosim_build import ensure_cosim
 from .dynamics import Dynamics, wire_evidence
 from .factory import factory_info
+from .heap_trace import HeapTrace, validate_options as validate_trace
 from .http_response import bounded_response
 from .lowflow import Lowflow
 from .memory import RECORDING_PATH, SAMPLE_SLACK_MS, lowflow_windows, normal_windows, summarize
@@ -171,7 +172,8 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         memory_export=None, export_min_rows=None, export_probe=False, export_seed=False, dew_case=None,
         energy_case=None, backend="cosim", ntp_epoch=None,
         firmware_revision=None, firmware_config=None, ha_api=False,
-        hydraulic_profile="fixed", hydraulic_factor=1.0):
+        hydraulic_profile="fixed", hydraulic_factor=1.0, heap_trace=False, elf=None):
+    validate_trace(heap_trace, elf, scenario, memory_reference, without_overlap)
     source = firmware_source(firmware_revision, firmware_config)
     if hydraulic_profile not in ("fixed", "duo-v1.5-reference") or not 0 <= hydraulic_factor <= 1.5:
         raise ValueError("Invalid hydraulic profile or factor")
@@ -285,6 +287,8 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
     if scenario in ("power-house", "heating-curve", "lowflow", "https"):
         measure_memory = True
     info = factory_info(firmware)
+    if heap_trace and (not elf.is_file() or sha(elf) != info["elf_sha256"]):
+        raise ValueError("De ELF ontbreekt of de SHA-256 wijkt af van de factory-bin")
     ports = {"http": base, "cosim": base + 3}
     if not uses_cosim_modbus(scenario):
         ports["uart1"] = base + 2
@@ -297,6 +301,8 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
         ports["mqtt"] = base + 4
     if ha_api:
         ports["ha_api"] = base + 5
+    if heap_trace:
+        ports["control"] = max(ports.values()) + 1
     if ota_identity:
         ports["ota"] = base + 5
     if max(ports.values()) > 65535:
@@ -312,7 +318,7 @@ def run(firmware, seconds=90, mode="device", base=19460, name="factory", tempera
                          memory_export=memory_export, export_min_rows=export_min_rows, export_probe=export_probe,
                          export_seed=export_seed, dew_case=dew_case, energy_case=energy_case, ntp_epoch=ntp_epoch,
                          mqtt_type=HaMqttReconnect if ha_api else MqttReconnect,
-                         hydraulic_profile=hydraulic_profile, hydraulic_factor=hydraulic_factor)
+                         hydraulic_profile=hydraulic_profile, hydraulic_factor=hydraulic_factor, elf=elf)
 
 
 def uses_cosim_modbus(scenario):
@@ -324,7 +330,7 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
               assist_case=None, handover_variant=None, restart_case=None, ota_image=None,
               ota_identity=None, ota_python=None, memory_export=None, export_min_rows=None,
               export_probe=False, export_seed=False, dew_case=None, energy_case=None, ntp_epoch=None,
-              mqtt_type=MqttReconnect, hydraulic_profile="fixed", hydraulic_factor=1.0):
+              mqtt_type=MqttReconnect, hydraulic_profile="fixed", hydraulic_factor=1.0, elf=None):
     checkout = emulator_checkout(ROOT)
     out = LAB / "runs" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
     out.mkdir(parents=True)
@@ -341,7 +347,7 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
     report = {
         "schema": 2, "input": info, "mode": "device", "backend": "cosim", "scenario": scenario,
         "fixture_temperature_c": temperature,
-        "duration_s": seconds, "status": "RUNNING", "firmware_elf_used": False,
+        "duration_s": seconds, "status": "RUNNING", "firmware_elf_used": elf is not None,
         "debugger_used": False, "firmware_modified": False, "ports": ports,
         "http": [], "errors": [], "panics": [], "modbus_timing_warnings": [], "setup_complete": False,
         "sources": {name: hashlib.sha256(data).hexdigest() for name,data in python_sources.items()},
@@ -387,6 +393,12 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
     command.extend(("--cosim-tcp", f"127.0.0.1:{ports['cosim']}"))
     if restart_case or energy_case:
         command.extend(("--control-tcp", f"127.0.0.1:{ports['control']}", "--save-state"))
+    heap = None
+    if elf is not None:
+        heap = HeapTrace(ports["control"], info["elf_sha256"])
+        report["heap_trace"] = heap.result
+        command.extend(("--control-tcp", f"127.0.0.1:{ports['control']}", "--heap-trace",
+                        "--no-panic-intercept", "--elf", str(elf.resolve())))
     atomic_json(out / "command.json", command)
     env = dict(os.environ, RUST_LOG="warn", ESP_EMU_DISABLE_AUTOUPDATES="1")
     for key in ("DYLD_INSERT_LIBRARIES", "LD_PRELOAD"):
@@ -612,6 +624,8 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
             windows = normal_windows(memory_web_ready_ms, guest_ms)
             if windows is None:
                 return
+        if heap:
+            heap.diff(cosim)
         memory_requested = True
         download_deadline = min(time.monotonic() + RECORDER_TIMEOUT_S, deadline - RECORDER_FINISH_MARGIN_S)
         try:
@@ -751,6 +765,17 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
             if cosim and cosim.error:
                 raise RuntimeError(cosim.error)
             now = time.monotonic()
+            if heap:
+                # Mark in the quiet interval. For pr-memory, diff before ordinary
+                # probes resume so that their allocations stay outside the trace.
+                if pr_load and pr_load.ready_ms is not None:
+                    heap.mark(cosim, PR_WINDOWS["load"][0])
+                    if guest_clock() >= PR_WINDOWS["after"][1]:
+                        heap.diff(cosim)
+                elif mqtt and mqtt.load:
+                    heap.mark(cosim, mqtt.load.schedule["windows_ms"]["load"][0])
+                elif https and https.result["stage"] == "before":
+                    heap.mark(cosim, https.phase_start + 30000)
             if now >= next_live:
                 publish_live()
                 next_live = now + 1
@@ -947,6 +972,11 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
             except Exception as exc:
                 error("export memory evidence", exc)
                 report["export_memory"] = {"checks": {"evidence_complete": False}}
+        if heap:
+            try:
+                heap.finish(out, sha(elf) == info["elf_sha256"])
+            except (OSError, ValueError) as exc:
+                error("heap-trace", exc)
         if _cancel_requested:
             report["cancelled"] = True
         report["emulator_checkout_at_end"] = emulator_checkout(ROOT)
@@ -980,6 +1010,8 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
             result["pr_memory"] = report["pr_memory"]["assessment"]["status"]
         elif memory_reference is not None:
             result["memory_comparison"] = report["memory_comparison"]["status"]
+        if heap:
+            result["heap_trace"] = str(out / "heap-trace.json")
         print(json.dumps(result), flush=True)
     return 0 if accepted else 1
 
@@ -993,6 +1025,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGINT, terminate_owned)
     parser = argparse.ArgumentParser()
     parser.add_argument("--firmware", type=Path, required=True)
+    parser.add_argument("--heap-trace", action="store_true", help="Diagnose van allocaties bij pr-memory, mqtt-reconnect of https")
+    parser.add_argument("--elf", type=Path, help="Oorspronkelijke firmware.elf voor --heap-trace")
     parser.add_argument("--firmware-revision", help="Volledige Git-commit van de aangeleverde firmware")
     parser.add_argument("--firmware-config", help="Pad van de buildconfiguratie in de firmware-repo")
     parser.add_argument("--ha-api", action="store_true", help="Voeg bij mqtt-reconnect een echte versleutelde ESPHome API-client toe")
@@ -1051,6 +1085,7 @@ if __name__ == "__main__":
             export_seed=args.seed_forecast_export, dew_case=args.dew_case, energy_case=args.energy_case, backend=args.backend,
             ntp_epoch=args.ntp_epoch, firmware_revision=args.firmware_revision, firmware_config=args.firmware_config,
             ha_api=args.ha_api, hydraulic_profile=args.hydraulic_profile, hydraulic_factor=args.hydraulic_factor,
+            heap_trace=args.heap_trace, elf=args.elf,
         ))
     except ValueError as exc:
         parser.error(str(exc))

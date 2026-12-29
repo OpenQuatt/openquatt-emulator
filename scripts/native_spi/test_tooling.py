@@ -1,10 +1,12 @@
 """Boundary checks for factory admission and the loopback control surface."""
 import hashlib
+import io
 import http.client
 import json
 from pathlib import Path
 import socket
 import struct
+import tarfile
 import tempfile
 import threading
 import time
@@ -85,10 +87,44 @@ class Admission(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Overlapping"):
             self.info()
 
-    def test_unknown_emulator_rejected(self):
+    def test_invalid_download_leaves_existing_runtime_untouched(self):
         self.path.write_bytes(b"different emulator")
-        with patch.object(cosim_build, "RUNTIME", self.path), self.assertRaisesRegex(ValueError, "Installeer esp-emu"):
+        with patch.object(cosim_build, "RUNTIME", self.path), \
+                patch("urllib.request.urlopen", return_value=io.BytesIO(b"corrupt")), \
+                self.assertRaisesRegex(ValueError, "Checksum"):
             cosim_build.ensure_cosim()
+        self.assertEqual(self.path.read_bytes(), b"different emulator")
+
+    def test_install_checks_both_hashes_and_reuses_current_runtime(self):
+        blob = io.BytesIO()
+        name = f"esp-emu-{cosim_build.VERSION}-test"
+        with tarfile.open(fileobj=blob, mode="w:gz") as archive:
+            member = tarfile.TarInfo(name + "/esp-emu")
+            member.size = 3
+            archive.addfile(member, io.BytesIO(b"new"))
+        digest = hashlib.sha256(blob.getvalue()).hexdigest()
+        self.path.write_bytes(b"old")
+        for expected in (b"other", b"new"):
+            asset = ("test", digest, hashlib.sha256(expected).hexdigest())
+            with patch.object(cosim_build, "RUNTIME", self.path), \
+                    patch.object(cosim_build, "platform_asset", return_value=asset), \
+                    patch("urllib.request.urlopen", return_value=io.BytesIO(blob.getvalue())) as download:
+                if expected == b"other":
+                    with self.assertRaisesRegex(ValueError, "Checksum"):
+                        cosim_build.install()
+                    self.assertEqual(self.path.read_bytes(), b"old")
+                else:
+                    self.assertEqual(cosim_build.install().read_bytes(), expected)
+                    self.assertEqual(cosim_build.install(), self.path)
+                download.assert_called_once_with(
+                    f"https://github.com/espressif/esp-emulator/releases/download/v{cosim_build.VERSION}/{name}.tar.gz",
+                    timeout=30)
+
+    def test_boiler_overlay_uses_the_same_release(self):
+        import runpy
+        boiler = runpy.run_path(str(cosim_build.ROOT / "fixtures/boiler-day/overlay/scripts/emulator/run.py"))
+        self.assertEqual(boiler["VERSION"], cosim_build.VERSION)
+        self.assertEqual(boiler["ARCHIVES"], cosim_build.ASSETS)
 
 
 class Loopback(unittest.TestCase):

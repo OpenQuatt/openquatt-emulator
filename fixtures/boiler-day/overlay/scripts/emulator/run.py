@@ -27,14 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "configs/emulator/duo_wifi.yaml"
 BUILD = ROOT / ".esphome/build/emulator_q_duo/build"
-VERSION = "1.5.0"
+VERSION = "1.7.0"
 ARCHIVES = {
-    ("Darwin", "arm64"): ("aarch64-apple-darwin", "92be71a6952934ce0c44dd96754fe94b30156b3e7212edd185ad48de076f3336",
-                          "5a25d1ea80d1e4809c498f915ab4f7feecd5813d4c91c4e96b7749c64393c99a"),
-    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "db3547cd824963a517a372cd646b63e4182110102934b5a02072af57de9cf48f",
-                           "df21a9b43c4edc3b3f802bcddca3394e1a303370c0b767361141b63dd96a14d9"),
-    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9",
-                          "2f6b2318ee13fad308262f486f3e4f27fb3eaae92acedc7ae04e824c6d9c6417"),
+    ("Darwin", "arm64"): ("aarch64-apple-darwin", "355f45c052ff3422b8a2e1a9100c1823027d1b7701415aff0b7c849eb8b55ee7",
+                          "7c098961d09826f4b9871ab431bb78945471dc44663d388c36f1be3f3b62c9d6"),
+    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "e03f0197ac27fb785fa96de2e7f82a508d07c50f2af243aedc1c807411b0c03a",
+                           "8c207faa7e170eb364ff1417b5cf77bbdc9cd850c70077ad7b0875f07be3cffb"),
+    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "1f76d0a7857846cbbb5d2f0c2ab56bc1c3109097722e003b859b9c6b544dc95d",
+                          "a79aefaed92c1944943a534736f97fd2a564ebf495db16fe4dfb9c1b150f4aba"),
 }
 MAX_LOG_BYTES = 16 * 1024 * 1024
 FIELDS = ("uptime_ms", "internal_free", "internal_min_free", "internal_largest_block", "psram_free", "main_stack_hwm_bytes")
