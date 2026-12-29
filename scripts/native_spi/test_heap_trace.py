@@ -64,11 +64,21 @@ class TraceTests(unittest.TestCase):
         (self.out / "serial.log").write_text(
             "Heap report: 50 blocks live, 2000 bytes\nHeap diff: 2 blocks live, 24 bytes since the mark\n"
             "     BYTES   BLOCKS  ALLOCATED AT\n       24   2  alloc (web.cpp:1)\nHeap trace: other\n")
-        self.trace.finish(self.out, True)
+        self.trace.finish(self.out, True, 0)
         result = json.loads((self.out / "heap-trace.json").read_text())
         self.assertTrue(result["complete"])
         self.assertEqual(result["retained_bytes"], 24)
-        self.assertEqual(result["allocation_sites"], ["       24   2  alloc (web.cpp:1)"])
+        self.assertEqual(result["allocation_sites"], [{"bytes": 24, "blocks": 2, "location": "alloc (web.cpp:1)"}])
+
+    def test_partial_or_mixed_tables_are_incomplete(self):
+        lines = ["Heap diff: 2 blocks live, 24 bytes since the mark", " BYTES BLOCKS ALLOCATED AT", " 12 1 alloc"]
+        for tail in ([], ["uart", " 12 1 alloc"], [" 11 1 alloc"], [" 12 2 alloc"], [" ... 2 more places"]):
+            with self.subTest(tail=tail):
+                self.assertIsNone(heap_trace.allocation_table(lines + tail, 24, 2))
+        self.assertIsNone(heap_trace.allocation_table(lines + [" ... 1 more places"], 24, 2))
+        lines[0] = "Heap diff: 17 blocks live, 204 bytes since the mark"
+        table = heap_trace.allocation_table(lines + [" 12 1 alloc"] * 14 + [" ... 2 more places"], 204, 17)
+        self.assertEqual(table["omitted_sites"], 2)
 
     def test_missing_ack_inactive_trace_and_late_mark_fail(self):
         for replies in (["ok live=0 blocks=0"], ["ok live=10 blocks=1", "error"]):
@@ -95,5 +105,10 @@ class TraceTests(unittest.TestCase):
         self.assertNotIn("retained_bytes", self.trace.result)
         self.trace.diff(self.guest)
         (self.out / "serial.log").write_text("Heap diff: 0 blocks live, 0 bytes since the mark\n   BYTES BLOCKS ALLOCATED AT\n")
-        self.trace.finish(self.out, False)
+        self.trace.finish(self.out, False, 0)
         self.assertFalse(self.trace.result["complete"])
+        self.assertFalse(json.loads((self.out / "heap-trace.json").read_text())["elf_unchanged"])
+        self.trace.finish(self.out, True, 1)
+        self.assertFalse(self.trace.result["complete"])
+        self.trace.finish(self.out, True, 0)
+        self.assertTrue(self.trace.result["complete"])

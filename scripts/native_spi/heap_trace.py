@@ -32,6 +32,33 @@ def control(port, command):
     raise ValueError(f"Onvolledig antwoord op heap {command}")
 
 
+def allocation_table(lines, size, blocks):
+    headers = [i for i, line in enumerate(lines) if line.startswith("Heap diff:")]
+    if len(headers) != 1:
+        return None
+    table = lines[headers[0]:]
+    if (len(table) < 2 or table[0] != f"Heap diff: {blocks} blocks live, {size} bytes since the mark"
+            or table[1].split() != ["BYTES", "BLOCKS", "ALLOCATED", "AT"]):
+        return None
+    sites = []
+    for line in table[2:]:
+        # esp-emu lists the largest sites and explicitly counts any omitted ones.
+        if omitted := re.fullmatch(r"\s+\.\.\. ([1-9][0-9]*) more places", line):
+            count = int(omitted[1])
+            if len(sites) < 15 or blocks < count or size < 0:
+                return None
+            return {"allocation_sites": sites, "omitted_sites": count}
+        row = re.fullmatch(r"\s+([0-9]+)\s+([1-9][0-9]*)\s+(\S.*)", line)
+        if not row:
+            break
+        size -= int(row[1])
+        blocks -= int(row[2])
+        sites.append({"bytes": int(row[1]), "blocks": int(row[2]), "location": row[3]})
+    if size == blocks == 0:
+        return {"allocation_sites": sites, "omitted_sites": 0}
+    return None
+
+
 class HeapTrace:
     def __init__(self, port, elf_sha256):
         self.port = port
@@ -59,22 +86,13 @@ class HeapTrace:
             raise ValueError("Geen geldige heap diff binnen dezelfde boot")
         self.result.update(diff_ms=cosim.clock_ms, retained_bytes=int(reply[1]), retained_blocks=int(reply[2]))
 
-    def finish(self, out, elf_unchanged):
+    def finish(self, out, elf_unchanged, resets):
         result = self.result
         result["elf_unchanged"] = elf_unchanged
-        if elf_unchanged and "diff_ms" in result:
+        if elf_unchanged and "diff_ms" in result and resets == result["resets_at_mark"]:
             # Keep only the marked interval, not all live allocations at shutdown.
             lines = (out / "serial.log").read_text().splitlines()
-            headers = [i for i, line in enumerate(lines) if line.startswith("Heap diff:")]
-            if len(headers) == 1:
-                table = lines[headers[0]:]
-                expected = f"Heap diff: {result['retained_blocks']} blocks live, {result['retained_bytes']} bytes since the mark"
-                if (table[0] == expected and len(table) >= 2 and "ALLOCATED AT" in table[1]):
-                    rows = []
-                    for line in table[2:]:
-                        if not re.match(r"^\s+(?:\d+\s+\d+\s+\S|\.\.\. \d+ more places)", line):
-                            break
-                        rows.append(line)
-                    if rows or not result["retained_blocks"]:
-                        result.update(complete=True, allocation_sites=rows)
+            table = allocation_table(lines, result["retained_bytes"], result["retained_blocks"])
+            if table is not None:
+                result.update(complete=True, **table)
         atomic_json(out / "heap-trace.json", result)

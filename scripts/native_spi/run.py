@@ -974,7 +974,11 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
                 report["export_memory"] = {"checks": {"evidence_complete": False}}
         if heap:
             try:
-                heap.finish(out, sha(elf) == info["elf_sha256"])
+                elf_unchanged = sha(elf) == info["elf_sha256"]
+            except OSError:
+                elf_unchanged = False
+            try:
+                heap.finish(out, elf_unchanged, cosim.resets if cosim else None)
             except (OSError, ValueError) as exc:
                 error("heap-trace", exc)
         if _cancel_requested:
@@ -1010,7 +1014,7 @@ def run_owned(firmware, info, seconds, ports, name, temperature, network, scenar
             result["pr_memory"] = report["pr_memory"]["assessment"]["status"]
         elif memory_reference is not None:
             result["memory_comparison"] = report["memory_comparison"]["status"]
-        if heap:
+        if heap and (out / "heap-trace.json").is_file():
             result["heap_trace"] = str(out / "heap-trace.json")
         print(json.dumps(result), flush=True)
     return 0 if accepted else 1
